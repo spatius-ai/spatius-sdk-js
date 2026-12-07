@@ -1,0 +1,445 @@
+{
+  "nested": {
+    "spatius": {
+      "nested": {
+        "spectrum": {
+          "nested": {
+            "v3": {
+              "nested": {
+                "MessageType": {
+                  "values": {
+                    "MESSAGE_UNSPECIFIED": 0,
+                    "MESSAGE_CLIENT_CONFIGURE_SESSION": 1,
+                    "MESSAGE_SERVER_CONFIRM_SESSION": 2,
+                    "MESSAGE_CLIENT_AUDIO_INPUT": 3,
+                    "MESSAGE_SERVER_ERROR": 4,
+                    "MESSAGE_SERVER_RESPONSE_MOTION": 5,
+                    "MESSAGE_CLIENT_INTERRUPT": 6,
+                    "MESSAGE_CLIENT_USER_SPEAK_START": 7,
+                    "MESSAGE_CLIENT_USER_SPEAK_END": 9,
+                    "MESSAGE_CLIENT_SET_EXPRESSION": 10
+                  },
+                  "reserved": [
+                    [
+                      8,
+                      8
+                    ]
+                  ]
+                },
+                "AudioFormat": {
+                  "values": {
+                    "AUDIO_FORMAT_PCM_S16LE": 0,
+                    "AUDIO_FORMAT_OGG_OPUS": 1
+                  }
+                },
+                "MotionFrame": {
+                  "fields": {
+                    "expr": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 1,
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "bodyPose": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 2,
+                      "protoName": "body_pose",
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "jawPose": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 3,
+                      "protoName": "jaw_pose",
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "eyelid": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 4,
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "leyePose": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 5,
+                      "protoName": "leye_pose",
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "reyePose": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 6,
+                      "protoName": "reye_pose",
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "emotionWeights": {
+                      "rule": "repeated",
+                      "type": "float",
+                      "id": 7,
+                      "protoName": "emotion_weights",
+                      "options": {
+                        "packed": true
+                      }
+                    },
+                    "pbx": {
+                      "type": "bytes",
+                      "id": 8
+                    }
+                  }
+                },
+                "MotionAnimation": {
+                  "fields": {
+                    "keyframes": {
+                      "rule": "repeated",
+                      "type": "MotionFrame",
+                      "id": 1
+                    }
+                  }
+                },
+                "ClientConfigureSession": {
+                  "fields": {
+                    "audioSampleRate": {
+                      "type": "int32",
+                      "id": 1,
+                      "protoName": "audio_sample_rate"
+                    },
+                    "audioFormat": {
+                      "type": "AudioFormat",
+                      "id": 2,
+                      "protoName": "audio_format"
+                    },
+                    "transport": {
+                      "type": "TransportConfig",
+                      "id": 3
+                    },
+                    "extraParams": {
+                      "keyType": "string",
+                      "type": "string",
+                      "id": 4,
+                      "protoName": "extra_params"
+                    },
+                    "traceContext": {
+                      "type": "TraceContext",
+                      "id": 5,
+                      "protoName": "trace_context"
+                    }
+                  }
+                },
+                "ServerConfirmSession": {
+                  "fields": {
+                    "connectionId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "connection_id"
+                    }
+                  }
+                },
+                "TraceContext": {
+                  "fields": {
+                    "traceparent": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "tracestate": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ClientAudioInput": {
+                  "fields": {
+                    "reqId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "req_id"
+                    },
+                    "end": {
+                      "type": "bool",
+                      "id": 2
+                    },
+                    "audio": {
+                      "type": "bytes",
+                      "id": 3
+                    }
+                  }
+                },
+                "ClientUserSpeakStart": {
+                  "fields": {
+                    "reqId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "req_id"
+                    }
+                  }
+                },
+                "ClientUserSpeakEnd": {
+                  "fields": {
+                    "reqId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "req_id"
+                    }
+                  }
+                },
+                "Expression": {
+                  "fields": {
+                    "label": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "strength": {
+                      "type": "float",
+                      "id": 2
+                    }
+                  }
+                },
+                "ClientSetExpression": {
+                  "fields": {
+                    "reqId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "req_id"
+                    },
+                    "expressions": {
+                      "rule": "repeated",
+                      "type": "Expression",
+                      "id": 2
+                    }
+                  }
+                },
+                "ServerError": {
+                  "fields": {
+                    "connectionId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "connection_id"
+                    },
+                    "reqId": {
+                      "type": "string",
+                      "id": 2,
+                      "protoName": "req_id"
+                    },
+                    "code": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "message": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "ServerResponseMotion": {
+                  "fields": {
+                    "connectionId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "connection_id"
+                    },
+                    "reqId": {
+                      "type": "string",
+                      "id": 2,
+                      "protoName": "req_id"
+                    },
+                    "end": {
+                      "type": "bool",
+                      "id": 3
+                    },
+                    "animation": {
+                      "type": "MotionAnimation",
+                      "id": 4
+                    },
+                    "avatarId": {
+                      "type": "string",
+                      "id": 5,
+                      "protoName": "avatar_id"
+                    },
+                    "traceContext": {
+                      "type": "TraceContext",
+                      "id": 6,
+                      "protoName": "trace_context"
+                    },
+                    "emotion": {
+                      "type": "string",
+                      "id": 7
+                    }
+                  }
+                },
+                "ClientInterrupt": {
+                  "fields": {
+                    "reqId": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "req_id"
+                    }
+                  }
+                },
+                "Message": {
+                  "oneofs": {
+                    "data": {
+                      "oneof": [
+                        "clientConfigureSession",
+                        "serverConfirmSession",
+                        "clientAudioInput",
+                        "serverError",
+                        "serverResponseMotion",
+                        "clientInterrupt",
+                        "clientUserSpeakStart",
+                        "clientUserSpeakEnd",
+                        "clientSetExpression"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "type": {
+                      "type": "MessageType",
+                      "id": 1
+                    },
+                    "clientConfigureSession": {
+                      "type": "ClientConfigureSession",
+                      "id": 2,
+                      "protoName": "client_configure_session"
+                    },
+                    "serverConfirmSession": {
+                      "type": "ServerConfirmSession",
+                      "id": 3,
+                      "protoName": "server_confirm_session"
+                    },
+                    "clientAudioInput": {
+                      "type": "ClientAudioInput",
+                      "id": 4,
+                      "protoName": "client_audio_input"
+                    },
+                    "serverError": {
+                      "type": "ServerError",
+                      "id": 5,
+                      "protoName": "server_error"
+                    },
+                    "serverResponseMotion": {
+                      "type": "ServerResponseMotion",
+                      "id": 6,
+                      "protoName": "server_response_motion"
+                    },
+                    "clientInterrupt": {
+                      "type": "ClientInterrupt",
+                      "id": 7,
+                      "protoName": "client_interrupt"
+                    },
+                    "clientUserSpeakStart": {
+                      "type": "ClientUserSpeakStart",
+                      "id": 8,
+                      "protoName": "client_user_speak_start"
+                    },
+                    "clientUserSpeakEnd": {
+                      "type": "ClientUserSpeakEnd",
+                      "id": 10,
+                      "protoName": "client_user_speak_end"
+                    },
+                    "clientSetExpression": {
+                      "type": "ClientSetExpression",
+                      "id": 11,
+                      "protoName": "client_set_expression"
+                    }
+                  },
+                  "reserved": [
+                    [
+                      9,
+                      9
+                    ]
+                  ]
+                },
+                "TransportConfig": {
+                  "oneofs": {
+                    "destination": {
+                      "oneof": [
+                        "websocket",
+                        "livekit",
+                        "agora"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "websocket": {
+                      "type": "WebSocketTransportConfig",
+                      "id": 1
+                    },
+                    "livekit": {
+                      "type": "LiveKitTransportConfig",
+                      "id": 2
+                    },
+                    "agora": {
+                      "type": "AgoraTransportConfig",
+                      "id": 3
+                    }
+                  }
+                },
+                "WebSocketTransportConfig": {
+                  "fields": {}
+                },
+                "LiveKitTransportConfig": {
+                  "fields": {
+                    "url": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "token": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "idleTimeout": {
+                      "type": "int32",
+                      "id": 3,
+                      "protoName": "idle_timeout"
+                    },
+                    "agentIdentity": {
+                      "type": "string",
+                      "id": 4,
+                      "protoName": "agent_identity"
+                    },
+                    "extraAttributes": {
+                      "keyType": "string",
+                      "type": "string",
+                      "id": 5,
+                      "protoName": "extra_attributes"
+                    }
+                  }
+                },
+                "AgoraTransportConfig": {
+                  "fields": {
+                    "channelName": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "channel_name"
+                    },
+                    "token": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "uid": {
+                      "type": "uint32",
+                      "id": 3
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
