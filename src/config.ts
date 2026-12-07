@@ -24,8 +24,20 @@ export interface AgoraEgressConfig {
 }
 
 export interface TRTCEgressConfig {
-  /** Opaque TRTC room credential. Forwarded unchanged. */
-  roomSession: string;
+  sdkAppId: number;
+  userId: string;
+  userSig: string;
+  /** Set exactly one nonzero roomId or nonempty strRoomId. */
+  roomId?: number;
+  strRoomId?: string;
+  /** 20: anchor, 21: audience. */
+  role?: 20 | 21;
+  streamId?: string;
+  userDefineRecordId?: string;
+  privateMapKey?: string;
+  businessInfo?: string;
+  /** 0: VideoCall, 1: Live, 2: AudioCall, 3: VoiceChatRoom. */
+  scene?: 0 | 1 | 2 | 3;
 }
 
 export interface OggOpusEncoderConfig {
@@ -49,9 +61,38 @@ export type SpectrumTransport =
   | { type: "agora"; channelName: string; token: string; uid: number }
   | ({ type: "trtc" } & TRTCEgressConfig);
 
-function validateRoomSession(roomSession: string) {
-  if (typeof roomSession !== "string" || !roomSession.trim())
-    throw new TypeError("TRTC requires a nonblank roomSession");
+function normalizeTRTC<T extends TRTCEgressConfig>(options: T): Readonly<T> {
+  const { sdkAppId, userId, userSig, roomId, strRoomId, role, scene } = options;
+  if (!Number.isInteger(sdkAppId) || sdkAppId <= 0 || sdkAppId > 0xffffffff)
+    throw new TypeError("TRTC requires a nonzero uint32 sdkAppId");
+  if (typeof userId !== "string" || !userId.trim())
+    throw new TypeError("TRTC requires a nonblank userId");
+  if (typeof userSig !== "string" || !userSig.trim())
+    throw new TypeError("TRTC requires a nonblank userSig");
+  if (
+    roomId !== undefined &&
+    (!Number.isInteger(roomId) || roomId < 0 || roomId > 0xffffffff)
+  )
+    throw new TypeError("TRTC roomId must be a uint32");
+  for (const key of [
+    "strRoomId",
+    "streamId",
+    "userDefineRecordId",
+    "privateMapKey",
+    "businessInfo",
+  ] as const) {
+    if (options[key] !== undefined && typeof options[key] !== "string")
+      throw new TypeError(`TRTC ${key} must be a string`);
+  }
+  if (Boolean(roomId) === Boolean(strRoomId))
+    throw new TypeError(
+      "TRTC requires exactly one nonzero roomId or nonempty strRoomId",
+    );
+  if (role !== undefined && role !== 20 && role !== 21)
+    throw new TypeError("TRTC role must be 20 or 21");
+  if (scene !== undefined && ![0, 1, 2, 3].includes(scene))
+    throw new TypeError("TRTC scene must be 0, 1, 2 or 3");
+  return Object.freeze({ ...options });
 }
 
 function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
@@ -97,11 +138,7 @@ function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
         );
       return Object.freeze({ ...transport });
     case "trtc":
-      validateRoomSession(transport.roomSession);
-      return Object.freeze({
-        type: "trtc",
-        roomSession: transport.roomSession,
-      });
+      return normalizeTRTC(transport);
     default:
       throw new TypeError("Unknown Spectrum transport type");
   }
@@ -153,10 +190,10 @@ export function normalizeConfig(config: SessionConfig) {
     throw new TypeError("Egress options require model=prism");
   if (egress.length > 1)
     throw new TypeError("Configure only one egress provider");
-  if (config.trtcEgress) validateRoomSession(config.trtcEgress.roomSession);
   const result = {
     ...config,
     model,
+    trtcEgress: config.trtcEgress && normalizeTRTC(config.trtcEgress),
     transport: config.transport && normalizeTransport(config.transport),
     expireAt: new Date(config.expireAt?.getTime() ?? Date.now() + 3_600_000),
     sampleRate: config.sampleRate ?? 16_000,

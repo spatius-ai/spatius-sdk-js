@@ -123,7 +123,20 @@ for (const egress of ["livekit", "agora", "trtc"] as const)
             },
           }
         : egress === "trtc"
-          ? { trtcEgress: { roomSession: " opaque/+== " } }
+          ? {
+              trtcEgress: {
+                sdkAppId: 123,
+                userId: "publisher",
+                userSig: " test/+== ",
+                roomId: 0xffffffff,
+                role: 20 as const,
+                streamId: "stream",
+                userDefineRecordId: "record",
+                privateMapKey: "test-map-key",
+                businessInfo: "{}",
+                scene: 0 as const,
+              },
+            }
           : {
               agoraEgress: {
                 channelName: "channel-1",

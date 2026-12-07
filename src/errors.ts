@@ -106,7 +106,7 @@ export function classifyError(context: ErrorContext): AvatarSDKErrorCode {
       "livekit_egress",
       "agora_egress",
       "trtc_egress",
-      "trtc requires a room_session",
+      "trtc requires",
       "missing livekit credentials",
       "provide api_token or both api_key and api_secret",
       "unauthorized",
