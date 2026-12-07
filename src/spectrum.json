@@ -368,7 +368,8 @@
                       "oneof": [
                         "websocket",
                         "livekit",
-                        "agora"
+                        "agora",
+                        "trtc"
                       ]
                     }
                   },
@@ -384,6 +385,10 @@
                     "agora": {
                       "type": "AgoraTransportConfig",
                       "id": 3
+                    },
+                    "trtc": {
+                      "type": "TRTCTransportConfig",
+                      "id": 4
                     }
                   }
                 },
@@ -432,6 +437,15 @@
                     "uid": {
                       "type": "uint32",
                       "id": 3
+                    }
+                  }
+                },
+                "TRTCTransportConfig": {
+                  "fields": {
+                    "roomSession": {
+                      "type": "string",
+                      "id": 1,
+                      "protoName": "room_session"
                     }
                   }
                 }

@@ -7,6 +7,7 @@ export {
   type SpectrumTransport,
   type LiveKitEgressConfig,
   type AgoraEgressConfig,
+  type TRTCEgressConfig,
   type OggOpusEncoderConfig,
 } from "./config.js";
 export {

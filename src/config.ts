@@ -23,6 +23,11 @@ export interface AgoraEgressConfig {
   publisherId?: string;
 }
 
+export interface TRTCEgressConfig {
+  /** Opaque TRTC room credential. Forwarded unchanged. */
+  roomSession: string;
+}
+
 export interface OggOpusEncoderConfig {
   /** Defaults to 20 ms. Input is mono, signed 16-bit little-endian PCM. */
   frameDurationMs?: 10 | 20 | 40 | 60;
@@ -41,7 +46,13 @@ export type SpectrumTransport =
       agentIdentity?: string;
       extraAttributes?: Record<string, string>;
     }
-  | { type: "agora"; channelName: string; token: string; uid: number };
+  | { type: "agora"; channelName: string; token: string; uid: number }
+  | ({ type: "trtc" } & TRTCEgressConfig);
+
+function validateRoomSession(roomSession: string) {
+  if (typeof roomSession !== "string" || !roomSession.trim())
+    throw new TypeError("TRTC requires a nonblank roomSession");
+}
 
 function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
   switch (transport.type) {
@@ -85,6 +96,12 @@ function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
           "Agora transport requires channelName, token and a nonzero uint32 uid",
         );
       return Object.freeze({ ...transport });
+    case "trtc":
+      validateRoomSession(transport.roomSession);
+      return Object.freeze({
+        type: "trtc",
+        roomSession: transport.roomSession,
+      });
     default:
       throw new TypeError("Unknown Spectrum transport type");
   }
@@ -111,6 +128,7 @@ export interface SessionConfig {
   ingressEndpointUrl?: string;
   livekitEgress?: LiveKitEgressConfig;
   agoraEgress?: AgoraEgressConfig;
+  trtcEgress?: TRTCEgressConfig;
   extraParams?: Record<string, string>;
   /** Receives the complete binary protobuf envelope, not decoded animation data. */
   transportFrames?: (data: Uint8Array, isLast: boolean) => void;
@@ -126,8 +144,16 @@ export function normalizeConfig(config: SessionConfig) {
     throw new TypeError("Unknown avatar model: " + model);
   if (model === "prism" && config.transport !== undefined)
     throw new TypeError("transport requires model=spectrum");
-  if (model === "spectrum" && (config.livekitEgress || config.agoraEgress))
-    throw new TypeError("livekitEgress and agoraEgress require model=prism");
+  const egress = [
+    config.livekitEgress,
+    config.agoraEgress,
+    config.trtcEgress,
+  ].filter(Boolean);
+  if (model === "spectrum" && egress.length)
+    throw new TypeError("Egress options require model=prism");
+  if (egress.length > 1)
+    throw new TypeError("Configure only one egress provider");
+  if (config.trtcEgress) validateRoomSession(config.trtcEgress.roomSession);
   const result = {
     ...config,
     model,
@@ -174,8 +200,6 @@ export function normalizeConfig(config: SessionConfig) {
     throw new TypeError("Invalid expireAt");
   if (!Number.isFinite(result.timeoutMs) || result.timeoutMs <= 0)
     throw new TypeError("timeoutMs must be positive");
-  if (config.livekitEgress && config.agoraEgress)
-    throw new TypeError("Cannot configure both LiveKit and Agora egress");
   if (
     Object.values(result.extraParams).some((value) => typeof value !== "string")
   )

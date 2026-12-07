@@ -31,7 +31,8 @@
           "values": {
             "EGRESS_TYPE_UNSPECIFIED": 0,
             "EGRESS_TYPE_LIVEKIT": 1,
-            "EGRESS_TYPE_AGORA": 2
+            "EGRESS_TYPE_AGORA": 2,
+            "EGRESS_TYPE_TRTC": 3
           }
         },
         "LiveKitEgressConfig": {
@@ -100,6 +101,15 @@
             }
           }
         },
+        "TRTCEgressConfig": {
+          "fields": {
+            "roomSession": {
+              "type": "string",
+              "id": 1,
+              "protoName": "room_session"
+            }
+          }
+        },
         "ClientConfigureSession": {
           "fields": {
             "sampleRate": {
@@ -141,6 +151,11 @@
               "type": "string",
               "id": 8,
               "protoName": "extra_params"
+            },
+            "trtcEgress": {
+              "type": "TRTCEgressConfig",
+              "id": 9,
+              "protoName": "trtc_egress"
             }
           }
         },

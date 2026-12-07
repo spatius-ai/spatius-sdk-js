@@ -343,9 +343,16 @@ export class AvatarSession {
       bitrate: config.bitrate,
       audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
       transportCompression: 0,
-      egressType: config.livekitEgress ? 1 : config.agoraEgress ? 2 : 0,
+      egressType: config.livekitEgress
+        ? 1
+        : config.agoraEgress
+          ? 2
+          : config.trtcEgress
+            ? 3
+            : 0,
       livekitEgress: config.livekitEgress,
       agoraEgress: config.agoraEgress,
+      trtcEgress: config.trtcEgress,
       extraParams: config.extraParams,
     };
   }
@@ -595,7 +602,7 @@ export class AvatarSession {
         return reqId;
       });
     }
-    if (!this.config.livekitEgress && !this.config.agoraEgress)
+    if (this.egressType === "websocket")
       throw new Error("interrupt() requires egress mode");
     const reqId = this.lastReqId;
     if (!reqId) throw new Error("No request to interrupt");
@@ -697,12 +704,7 @@ export class AvatarSession {
         request.firstFrame = false;
       }
       if (end) this.finishRequest(reqId);
-      if (
-        (!this.config.transport ||
-          this.config.transport.type === "websocket") &&
-        !this.config.livekitEgress &&
-        !this.config.agoraEgress
-      ) {
+      if (this.egressType === "websocket") {
         try {
           this.config.transportFrames?.(data, end);
         } catch {
@@ -754,17 +756,24 @@ export class AvatarSession {
     }
   }
 
+  private get egressType() {
+    return (
+      this.config.transport?.type ??
+      (this.config.livekitEgress
+        ? "livekit"
+        : this.config.agoraEgress
+          ? "agora"
+          : this.config.trtcEgress
+            ? "trtc"
+            : "websocket")
+    );
+  }
+
   private attributes() {
     return {
       region: this.config.region,
       audio_format: this.config.audioFormat,
-      egress_type:
-        this.config.transport?.type ??
-        (this.config.livekitEgress
-          ? "livekit"
-          : this.config.agoraEgress
-            ? "agora"
-            : "websocket"),
+      egress_type: this.egressType,
     };
   }
 

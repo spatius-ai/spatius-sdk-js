@@ -76,7 +76,20 @@ test("defaults, regional domains, endpoint overrides, and one-hour expiry", asyn
         livekitEgress: { url: "wss://a", roomName: "r", publisherId: "p" },
         agoraEgress: { channelName: "c" },
       }),
-    /both/,
+    /only one egress/,
+  );
+  assert.throws(
+    () => normalizeConfig({ ...credentials, trtcEgress: { roomSession: " " } }),
+    /roomSession/,
+  );
+  assert.throws(
+    () =>
+      normalizeConfig({
+        ...credentials,
+        trtcEgress: { roomSession: "opaque" },
+        agoraEgress: { channelName: "c" },
+      }),
+    /only one egress/,
   );
 });
 
