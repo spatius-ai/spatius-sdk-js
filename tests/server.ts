@@ -34,6 +34,7 @@ export async function waitFor(condition: () => boolean): Promise<void> {
 export async function server(
   t: TestContext,
   options: {
+    protocol?: protobuf.Type;
     handshake?: (ws: WebSocket) => void;
     http?: (req: IncomingMessage, res: ServerResponse) => void;
     rejectUpgrade?: boolean;
@@ -80,16 +81,21 @@ export async function server(
   wss.on("connection", (ws) => {
     sockets.push(ws);
     ws.on("message", (raw) => {
-      const message = decode(raw as Buffer);
+      const protocol = options.protocol ?? wire;
+      const message = protocol.toObject(protocol.decode(raw as Buffer), {
+        bytes: Buffer,
+      });
       messages.push(message);
       if (message.type === 1) {
         if (options.handshake) options.handshake(ws);
         else
           ws.send(
-            encode({
-              type: 2,
-              serverConfirmSession: { connectionId: "connection-123" },
-            }),
+            protocol
+              .encode({
+                type: 2,
+                serverConfirmSession: { connectionId: "connection-123" },
+              })
+              .finish(),
           );
       }
     });

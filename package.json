@@ -21,7 +21,8 @@
   },
   "files": [
     "dist",
-    "proto/message.proto"
+    "proto/message.proto",
+    "proto/spectrum/spectrum.proto"
   ],
   "engines": {
     "node": ">=22"
@@ -52,7 +53,7 @@
     "check": "npm run typecheck && npm test && npm run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "proto:generate": "pbjs -t json proto/message.proto -o src/proto.json",
+    "proto:generate": "pbjs -t json proto/message.proto -o src/proto.json && pbjs -t json proto/spectrum/spectrum.proto -o src/spectrum.json",
     "prepack": "npm run build"
   },
   "dependencies": {

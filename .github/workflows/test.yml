@@ -27,7 +27,7 @@ jobs:
         run: npm version 0.0.0-ci.0 --no-git-tag-version --ignore-scripts
       - run: npm run check
       - run: npm run proto:generate
-      - run: git diff --exit-code -- src/proto.json
+      - run: git diff --exit-code -- src/proto.json src/spectrum.json
       - run: npm run test:package
 
   codec:
