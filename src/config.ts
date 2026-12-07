@@ -30,7 +30,70 @@ export interface OggOpusEncoderConfig {
   application?: "voip" | "audio" | "restricted_lowdelay";
 }
 
+export type Model = "prism" | "spectrum";
+export type SpectrumTransport =
+  | { type: "websocket" }
+  | {
+      type: "livekit";
+      url: string;
+      token: string;
+      idleTimeout?: number;
+      agentIdentity?: string;
+      extraAttributes?: Record<string, string>;
+    }
+  | { type: "agora"; channelName: string; token: string; uid: number };
+
+function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
+  switch (transport.type) {
+    case "websocket":
+      return Object.freeze({ type: "websocket" });
+    case "livekit": {
+      const url = new URL(transport.url);
+      if (
+        !["ws:", "wss:", "http:", "https:"].includes(url.protocol) ||
+        !url.hostname ||
+        /\s/.test(transport.url) ||
+        (transport.agentIdentity !== undefined &&
+          typeof transport.agentIdentity !== "string") ||
+        typeof transport.token !== "string" ||
+        !transport.token ||
+        (transport.idleTimeout !== undefined &&
+          (!Number.isInteger(transport.idleTimeout) ||
+            transport.idleTimeout < 0 ||
+            transport.idleTimeout > 2147483647)) ||
+        Object.values(transport.extraAttributes ?? {}).some(
+          (value) => typeof value !== "string",
+        )
+      )
+        throw new TypeError("Invalid LiveKit transport configuration");
+      return Object.freeze({
+        ...transport,
+        extraAttributes: Object.freeze({ ...transport.extraAttributes }),
+      });
+    }
+    case "agora":
+      if (
+        typeof transport.channelName !== "string" ||
+        !transport.channelName ||
+        typeof transport.token !== "string" ||
+        !transport.token ||
+        !Number.isInteger(transport.uid) ||
+        transport.uid <= 0 ||
+        transport.uid > 0xffffffff
+      )
+        throw new TypeError(
+          "Agora transport requires channelName, token and a nonzero uint32 uid",
+        );
+      return Object.freeze({ ...transport });
+    default:
+      throw new TypeError("Unknown Spectrum transport type");
+  }
+}
+
 export interface SessionConfig {
+  /** Defaults to Prism V2. Spectrum V3 is selected per session. */
+  model?: Model;
+  transport?: SpectrumTransport;
   avatarId: string;
   apiKey: string;
   appId: string;
@@ -58,8 +121,17 @@ export interface SessionConfig {
 }
 
 export function normalizeConfig(config: SessionConfig) {
+  const model = config.model === undefined ? "prism" : config.model;
+  if (model !== "prism" && model !== "spectrum")
+    throw new TypeError("Unknown avatar model: " + model);
+  if (model === "prism" && config.transport !== undefined)
+    throw new TypeError("transport requires model=spectrum");
+  if (model === "spectrum" && (config.livekitEgress || config.agoraEgress))
+    throw new TypeError("livekitEgress and agoraEgress require model=prism");
   const result = {
     ...config,
+    model,
+    transport: config.transport && normalizeTransport(config.transport),
     expireAt: new Date(config.expireAt?.getTime() ?? Date.now() + 3_600_000),
     sampleRate: config.sampleRate ?? 16_000,
     bitrate: config.bitrate ?? 0,
@@ -109,6 +181,14 @@ export function normalizeConfig(config: SessionConfig) {
   )
     throw new TypeError("extraParams values must be strings");
   if (result.region !== "auto") applyRegion(result, result.region);
+  Object.defineProperty(result, "model", {
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(result, "transport", {
+    writable: false,
+    configurable: false,
+  });
   return result;
 }
 
@@ -116,6 +196,7 @@ export type ResolvedConfig = ReturnType<typeof normalizeConfig>;
 
 export function applyRegion(
   config: {
+    model?: Model;
     region: string;
     consoleEndpointUrl: string;
     ingressEndpointUrl: string;
@@ -125,5 +206,5 @@ export function applyRegion(
   config.region = region;
   const domain = region.startsWith("cn-") ? "spatialwalk.top" : "spatius.ai";
   config.consoleEndpointUrl ||= `https://console.${region}.${domain}/v1/console`;
-  config.ingressEndpointUrl ||= `wss://api.${region}.${domain}/v2/driveningress`;
+  config.ingressEndpointUrl ||= `wss://api.${region}.${domain}/${config.model === "spectrum" ? "v3" : "v2"}/driveningress`;
 }

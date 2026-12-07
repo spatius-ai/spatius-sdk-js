@@ -6,12 +6,18 @@ import {
   type ResolvedConfig,
   type SessionConfig,
 } from "./config.js";
-import { AvatarSDKErrorCode, SessionTokenError, httpError } from "./errors.js";
+import {
+  AvatarSDKError,
+  AvatarSDKErrorCode,
+  SessionTokenError,
+  httpError,
+} from "./errors.js";
 import { recordDuration } from "./telemetry.js";
 import { version } from "../package.json";
 
 /** Node's shared agents reuse keep-alive connections and TLS sessions. No redirects. */
-async function post(
+async function requestJson(
+  method: "GET" | "POST",
   url: string,
   body: unknown,
   headers: Record<string, string>,
@@ -29,12 +35,14 @@ async function post(
         const request = (endpoint.protocol === "https:" ? https : http).request(
           endpoint,
           {
-            method: "POST",
+            method,
             signal: AbortSignal.timeout(timeoutMs),
             headers: {
               ...headers,
-              "Content-Type": "application/json",
-              "Content-Length": Buffer.byteLength(data),
+              ...(data !== undefined && {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(data),
+              }),
             },
           },
           (response) => {
@@ -65,7 +73,7 @@ async function post(
       "http.client.request.duration",
       performance.now() - started,
       {
-        "http.request.method": "POST",
+        "http.request.method": method,
         "server.address": endpoint.hostname,
         ...(status === undefined
           ? {}
@@ -89,7 +97,8 @@ export async function resolveEndpoints(config: ResolvedConfig): Promise<void> {
   }
   if (!cachedRegion || performance.now() - cachedRegion.at >= 300_000) {
     try {
-      const response = await post(
+      const response = await requestJson(
+        "POST",
         "https://global.spatialwalk.top/bootstrap",
         {
           app_id: config.appId,
@@ -124,7 +133,8 @@ export async function fetchSessionToken(
   url.pathname = url.pathname.replace(/\/+$/, "") + "/session-tokens";
   let response;
   try {
-    response = await post(
+    response = await requestJson(
+      "POST",
       url.toString(),
       { expireAt: Math.floor(config.expireAt.getTime() / 1000) },
       { "X-Api-Key": config.apiKey },
@@ -162,6 +172,93 @@ export async function fetchSessionToken(
   return parsed.sessionToken;
 }
 
+export interface AvatarDetail {
+  readonly availableEmotions: readonly string[];
+  readonly defaultEmotion: string;
+}
+
+export async function fetchAvatarDetail(
+  config: ResolvedConfig,
+  token: string,
+): Promise<AvatarDetail> {
+  const endpoint = new URL(config.ingressEndpointUrl);
+  if (endpoint.protocol === "wss:") endpoint.protocol = "https:";
+  if (endpoint.protocol === "ws:") endpoint.protocol = "http:";
+  if (
+    !["https:", "http:"].includes(endpoint.protocol) ||
+    endpoint.username ||
+    endpoint.password ||
+    !/\/v3\/driveningress\/?$/.test(endpoint.pathname)
+  )
+    throw new TypeError("Spectrum ingress URL must end in /v3/driveningress");
+  endpoint.pathname = endpoint.pathname.replace(
+    /\/v3\/driveningress\/?$/,
+    "/v3/avatar/" + encodeURIComponent(config.avatarId),
+  );
+  endpoint.searchParams.delete("appId");
+  endpoint.searchParams.delete("sessionKey");
+  const phase = "avatar_detail";
+  let response;
+  try {
+    response = await requestJson(
+      "GET",
+      endpoint.toString(),
+      undefined,
+      {
+        "X-App-ID": config.appId,
+        "X-Session-Key": token,
+        Accept: "application/json",
+      },
+      config.timeoutMs,
+    );
+  } catch (cause) {
+    throw new AvatarSDKError(
+      AvatarSDKErrorCode.connectionFailed,
+      "Failed to fetch avatar detail",
+      { phase, cause },
+    );
+  }
+  if (response.status !== 200) {
+    const code =
+      response.status === 404
+        ? AvatarSDKErrorCode.avatarNotFound
+        : response.status === 401
+          ? AvatarSDKErrorCode.sessionTokenInvalid
+          : response.status >= 500
+            ? AvatarSDKErrorCode.serverError
+            : AvatarSDKErrorCode.invalidRequest;
+    throw new AvatarSDKError(code, "Avatar detail request failed", {
+      phase,
+      httpStatus: response.status,
+    });
+  }
+  try {
+    const { availableEmotions, defaultEmotion, errors } = JSON.parse(
+      response.body,
+    );
+    if (
+      errors?.length ||
+      !Array.isArray(availableEmotions) ||
+      !availableEmotions.every(
+        (label) => typeof label === "string" && label.trim(),
+      ) ||
+      new Set(availableEmotions).size !== availableEmotions.length ||
+      !availableEmotions.includes(defaultEmotion)
+    )
+      throw new TypeError("Invalid expression metadata");
+    return Object.freeze({
+      availableEmotions: Object.freeze(availableEmotions),
+      defaultEmotion,
+    });
+  } catch (cause) {
+    throw new AvatarSDKError(
+      AvatarSDKErrorCode.protocolError,
+      "Invalid avatar expression metadata",
+      { phase, cause },
+    );
+  }
+}
+
 const tokens = new Map<string, { token: string; expires: number }>();
 function tokenKey(config: ResolvedConfig): string {
   return JSON.stringify([
@@ -179,7 +276,12 @@ export function cachedToken(config: ResolvedConfig): string | undefined {
 
 export interface PrewarmOptions extends Pick<
   SessionConfig,
-  "appId" | "region" | "consoleEndpointUrl" | "ingressEndpointUrl" | "timeoutMs"
+  | "model"
+  | "appId"
+  | "region"
+  | "consoleEndpointUrl"
+  | "ingressEndpointUrl"
+  | "timeoutMs"
 > {
   apiKey?: string;
   prefetchSessionToken?: boolean;

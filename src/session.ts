@@ -14,7 +14,13 @@ import {
   classifyError,
   httpError,
 } from "./errors.js";
-import { cachedToken, fetchSessionToken, resolveEndpoints } from "./network.js";
+import {
+  cachedToken,
+  fetchSessionToken,
+  fetchAvatarDetail,
+  type AvatarDetail,
+  resolveEndpoints,
+} from "./network.js";
 import {
   decodeMessage,
   encodeMessage,
@@ -46,6 +52,9 @@ export class AvatarSession {
   private state: State = "new";
   private token?: string;
   private socket?: WebSocket;
+  private detail?: AvatarDetail;
+  private turn: "idle" | "listening" | "awaiting_expression" | "replying" =
+    "idle";
   private currentReqId?: string;
   private lastReqId?: string;
   private sessionStarted?: number;
@@ -80,12 +89,19 @@ export class AvatarSession {
       await resolveEndpoints(this.config);
       const token =
         cachedToken(this.config) ?? (await fetchSessionToken(this.config));
+      const detail =
+        this.state === "initializing" &&
+        this.config.model === "spectrum" &&
+        this.config.avatarId
+          ? await fetchAvatarDetail(this.config, token)
+          : undefined;
       if (this.state !== "initializing")
         throw new AvatarSDKError(
           C.connectionClosed,
           "Session closed during initialization",
           { phase: "session_token" },
         );
+      this.detail = detail;
       this.token = token;
       this.state = "ready";
       finishSpan(span);
@@ -169,25 +185,11 @@ export class AvatarSession {
           clearTimeout(timer);
           timer = setTimeout(timeout, this.config.timeoutMs);
           try {
-            const config = this.config;
             ws.send(
-              encodeMessage({
-                type: 1,
-                clientConfigureSession: {
-                  sampleRate: config.sampleRate,
-                  bitrate: config.bitrate,
-                  audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
-                  transportCompression: 0,
-                  egressType: config.livekitEgress
-                    ? 1
-                    : config.agoraEgress
-                      ? 2
-                      : 0,
-                  livekitEgress: config.livekitEgress,
-                  agoraEgress: config.agoraEgress,
-                  extraParams: config.extraParams,
-                },
-              }),
+              encodeMessage(
+                { type: 1, clientConfigureSession: this.handshake(span) },
+                this.config.model,
+              ),
               (error) => {
                 if (error)
                   fail(
@@ -216,7 +218,7 @@ export class AvatarSession {
           }
           try {
             if (!binary) throw new Error("Expected binary protobuf message");
-            const message = decodeMessage(toBuffer(raw));
+            const message = decodeMessage(toBuffer(raw), this.config.model);
             if (message.type === 4 && message.serverError) {
               fail(serverError(message.serverError, phase));
               return;
@@ -317,14 +319,169 @@ export class AvatarSession {
     }
   }
 
+  private handshake(span?: Span) {
+    const config = this.config;
+    if (config.model === "spectrum") {
+      const transport = config.transport;
+      let destination;
+      if (transport) {
+        const { type, ...fields } = transport;
+        destination = { [type]: fields };
+      }
+      const context = traceContext(span);
+      return {
+        audioSampleRate: config.sampleRate,
+        audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
+        extraParams: config.extraParams,
+        transport: destination,
+        traceContext:
+          context.traceparent || context.tracestate ? context : undefined,
+      };
+    }
+    return {
+      sampleRate: config.sampleRate,
+      bitrate: config.bitrate,
+      audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
+      transportCompression: 0,
+      egressType: config.livekitEgress ? 1 : config.agoraEgress ? 2 : 0,
+      livekitEgress: config.livekitEgress,
+      agoraEgress: config.agoraEgress,
+      extraParams: config.extraParams,
+    };
+  }
+
+  private requireSpectrum(call: string): void {
+    if (this.config.model !== "spectrum")
+      throw new Error(call + "() requires model=spectrum");
+  }
+
+  getAvatarDetail(): AvatarDetail {
+    this.requireSpectrum("getAvatarDetail");
+    if (!this.detail)
+      throw new Error("Call init() with an avatarId before getAvatarDetail()");
+    return this.detail;
+  }
+
+  private orderError(call: string, expected: string): Error {
+    return new Error(
+      `${call}(): state=${this.turn}, reqId=${this.lastReqId ?? "<none>"}; ${expected}`,
+    );
+  }
+
+  async userSpeakStart(): Promise<string> {
+    this.requireSpectrum("userSpeakStart");
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      const id = generateLogId();
+      if (this.turn === "listening")
+        console.warn(
+          `userSpeakStart(): replacing reqId=${this.lastReqId}; check whether ASR reported speech start twice`,
+        );
+      await this.send({ type: 7, clientUserSpeakStart: { reqId: id } }, id);
+      if (this.lastReqId) this.finishRequest(this.lastReqId);
+      this.lastReqId = id;
+      this.turn = "listening";
+      return id;
+    });
+  }
+
+  async userSpeakEnd(): Promise<string> {
+    this.requireSpectrum("userSpeakEnd");
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      if (this.turn !== "listening")
+        throw this.orderError(
+          "userSpeakEnd",
+          this.turn === "awaiting_expression"
+            ? "speech already ended; call setExpression() or sendAudio()"
+            : "call userSpeakStart() first",
+        );
+      const id = this.lastReqId!;
+      await this.send({ type: 9, clientUserSpeakEnd: { reqId: id } }, id);
+      this.turn = "awaiting_expression";
+      return id;
+    });
+  }
+
+  async setExpression(...labels: string[]): Promise<string> {
+    this.requireSpectrum("setExpression");
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      if (this.turn === "listening")
+        throw this.orderError("setExpression", "call userSpeakEnd() first");
+      if (this.turn === "replying")
+        throw this.orderError(
+          "setExpression",
+          "continue the reply with sendAudio()",
+        );
+      if (!labels.length || new Set(labels).size !== labels.length)
+        throw new TypeError("Provide one or more unique expression labels");
+      const { availableEmotions } = this.getAvatarDetail();
+      for (const label of labels) {
+        if (!availableEmotions.includes(label))
+          throw new TypeError(
+            `Unsupported emotion ${JSON.stringify(label)}; available emotions: ${availableEmotions.join(", ")}`,
+          );
+      }
+      return this.startReply(labels);
+    });
+  }
+
+  private async startReply(labels: readonly string[]): Promise<string> {
+    const reqId =
+      this.turn === "awaiting_expression" ? this.lastReqId! : generateLogId();
+    await this.send(
+      {
+        type: 10,
+        clientSetExpression: {
+          reqId,
+          expressions: labels.map((label) => ({ label, strength: 1 })),
+        },
+      },
+      reqId,
+    );
+    this.turn = "replying";
+    this.lastReqId = reqId;
+    return reqId;
+  }
+
   /** Consecutive chunks share an ID until end=true. Await sends for backpressure; do not mutate audio until resolved. */
   async sendAudio(audio: Uint8Array, end = false): Promise<string> {
     this.requireOpen();
     if (this.config.oggOpusEncoder && audio.length % 2)
       throw new TypeError("PCM input must be 16-bit aligned");
+    if (this.config.model === "spectrum") {
+      return this.enqueueAudio(async () => {
+        this.requireOpen();
+        if (this.turn === "listening")
+          throw this.orderError("sendAudio", "call userSpeakEnd() first");
+        const reqId =
+          this.turn === "replying"
+            ? this.lastReqId!
+            : await this.startReply([this.getAvatarDetail().defaultEmotion]);
+        await this.transmitAudio(reqId, audio, end);
+        if (end) {
+          this.turn = "idle";
+          if (
+            this.config.transport &&
+            this.config.transport.type !== "websocket"
+          )
+            this.finishRequest(reqId);
+        }
+        return reqId;
+      });
+    }
     const reqId = this.currentReqId ?? generateLogId();
     this.lastReqId = reqId;
     this.currentReqId = end ? undefined : reqId;
+    return this.transmitAudio(reqId, audio, end);
+  }
+
+  private transmitAudio(
+    reqId: string,
+    audio: Uint8Array,
+    end: boolean,
+  ): Promise<string> {
     if (!this.requests.has(reqId)) {
       const span = startSpan("driven.request", {
         ...this.attributes(),
@@ -338,7 +495,7 @@ export class AvatarSession {
       });
     }
     const request = this.requests.get(reqId)!;
-    return this.enqueueAudio(async () => {
+    const write = async () => {
       const requireActive = () => {
         this.requireOpen();
         if (this.requests.get(reqId) !== request)
@@ -346,9 +503,10 @@ export class AvatarSession {
       };
       const transmit = async (payload: Uint8Array, final: boolean) => {
         requireActive();
-        const propagated = !request.sentAudio
-          ? traceContext(request.span)
-          : undefined;
+        const propagated =
+          this.config.model === "prism" && !request.sentAudio
+            ? traceContext(request.span)
+            : undefined;
         await this.send(
           {
             type: 3,
@@ -410,7 +568,11 @@ export class AvatarSession {
         this.finishRequest(reqId, error);
         throw error;
       }
-    });
+    };
+    // Spectrum serializes the entire turn, including its opening expression.
+    return this.config.model === "spectrum"
+      ? write()
+      : this.enqueueAudio(write);
   }
 
   private enqueueAudio<T>(operation: () => Promise<T>): Promise<T> {
@@ -419,9 +581,20 @@ export class AvatarSession {
     return pending;
   }
 
-  /** Interrupt the most recent request, including after its final audio chunk. Egress only. */
+  /** Interrupt the most recent request, including after its final audio chunk. Prism requires egress. */
   async interrupt(): Promise<string> {
     this.requireOpen();
+    if (this.config.model === "spectrum") {
+      return this.enqueueAudio(async () => {
+        this.requireOpen();
+        const reqId = this.lastReqId;
+        if (!reqId) throw new Error("No request to interrupt");
+        await this.send({ type: 6, clientInterrupt: { reqId } }, reqId);
+        this.finishRequest(reqId);
+        this.turn = "idle";
+        return reqId;
+      });
+    }
     if (!this.config.livekitEgress && !this.config.agoraEgress)
       throw new Error("interrupt() requires egress mode");
     const reqId = this.lastReqId;
@@ -480,7 +653,7 @@ export class AvatarSession {
     reqId: string,
   ): Promise<void> {
     try {
-      const data = encodeMessage(message);
+      const data = encodeMessage(message, this.config.model);
       await new Promise<void>((resolve, reject) =>
         this.socket!.send(data, (error) => (error ? reject(error) : resolve())),
       );
@@ -498,7 +671,7 @@ export class AvatarSession {
   private receive(data: Buffer): void {
     let message;
     try {
-      message = decodeMessage(data);
+      message = decodeMessage(data, this.config.model);
     } catch (cause) {
       this.notifyError(
         new AvatarSDKError(C.protocolError, "Failed to decode server message", {
@@ -508,8 +681,12 @@ export class AvatarSession {
       );
       return;
     }
-    if (message.type === 5 && message.serverResponseAnimation) {
-      const { reqId = "", end = false } = message.serverResponseAnimation;
+    const frame =
+      this.config.model === "spectrum"
+        ? message.serverResponseMotion
+        : message.serverResponseAnimation;
+    if (message.type === 5 && frame) {
+      const { reqId = "", end = false } = frame;
       const request = this.requests.get(reqId);
       if (request?.firstFrame) {
         recordDuration(
@@ -520,7 +697,12 @@ export class AvatarSession {
         request.firstFrame = false;
       }
       if (end) this.finishRequest(reqId);
-      if (!this.config.livekitEgress && !this.config.agoraEgress) {
+      if (
+        (!this.config.transport ||
+          this.config.transport.type === "websocket") &&
+        !this.config.livekitEgress &&
+        !this.config.agoraEgress
+      ) {
         try {
           this.config.transportFrames?.(data, end);
         } catch {
@@ -576,11 +758,13 @@ export class AvatarSession {
     return {
       region: this.config.region,
       audio_format: this.config.audioFormat,
-      egress_type: this.config.livekitEgress
-        ? "livekit"
-        : this.config.agoraEgress
-          ? "agora"
-          : "websocket",
+      egress_type:
+        this.config.transport?.type ??
+        (this.config.livekitEgress
+          ? "livekit"
+          : this.config.agoraEgress
+            ? "agora"
+            : "websocket"),
     };
   }
 

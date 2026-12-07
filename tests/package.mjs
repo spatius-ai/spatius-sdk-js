@@ -51,6 +51,7 @@ try {
     "LICENSE",
     "README.md",
     "proto/message.proto",
+    "proto/spectrum/spectrum.proto",
   ])
     assert.ok(
       pack.files.some((file) => file.path === path),
@@ -58,7 +59,7 @@ try {
     );
   assert.ok(
     pack.files.every((file) =>
-      /^(dist\/|proto\/message.proto$|package.json$|README.md$|LICENSE$)/.test(
+      /^(dist\/|proto\/(message|spectrum\/spectrum)\.proto$|package.json$|README.md$|LICENSE$)/.test(
         file.path,
       ),
     ),
