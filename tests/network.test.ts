@@ -76,8 +76,67 @@ test("defaults, regional domains, endpoint overrides, and one-hour expiry", asyn
         livekitEgress: { url: "wss://a", roomName: "r", publisherId: "p" },
         agoraEgress: { channelName: "c" },
       }),
-    /both/,
+    /only one egress/,
   );
+  assert.throws(
+    () =>
+      normalizeConfig({
+        ...credentials,
+        trtcEgress: {
+          sdkAppId: 123,
+          userId: "publisher",
+          userSig: "test",
+          roomId: 42,
+        },
+        agoraEgress: { channelName: "c" },
+      }),
+    /only one egress/,
+  );
+});
+
+test("TRTC rejects invalid credentials, rooms and join options without echoing secrets", () => {
+  const valid = {
+    sdkAppId: 123,
+    userId: "publisher",
+    userSig: "test-signature",
+    roomId: 42,
+  };
+  for (const [change, field] of [
+    [{ sdkAppId: 0 }, /sdkAppId/],
+    [{ sdkAppId: 2 ** 32 }, /sdkAppId/],
+    [{ userId: " " }, /userId/],
+    [{ userSig: "" }, /userSig/],
+    [{ roomId: 0, strRoomId: "" }, /exactly one/],
+    [{ strRoomId: "also-set" }, /exactly one/],
+    [{ roomId: -1 }, /roomId/],
+    [{ roomId: 0.5 }, /roomId/],
+    [{ roomId: 2 ** 32 }, /roomId/],
+    [{ role: 0 }, /role/],
+    [{ scene: 4 }, /scene/],
+    [{ privateMapKey: 7 }, /privateMapKey/],
+  ] as const) {
+    assert.throws(
+      () =>
+        normalizeConfig({
+          ...credentials,
+          trtcEgress: { ...valid, ...change } as typeof valid,
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof TypeError);
+        assert.match(err.message, field);
+        assert.doesNotMatch(err.message, /test-signature/);
+        return true;
+      },
+    );
+  }
+  for (const room of [
+    { roomId: 0, strRoomId: "string-room" },
+    { roomId: 1, strRoomId: "" },
+  ]) {
+    assert.doesNotThrow(() =>
+      normalizeConfig({ ...credentials, trtcEgress: { ...valid, ...room } }),
+    );
+  }
 });
 
 test("bootstrap failure fallback, success cache, stale fallback, and invalid regions", async (t) => {

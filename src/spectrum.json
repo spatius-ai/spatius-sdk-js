@@ -368,7 +368,8 @@
                       "oneof": [
                         "websocket",
                         "livekit",
-                        "agora"
+                        "agora",
+                        "trtc"
                       ]
                     }
                   },
@@ -384,6 +385,10 @@
                     "agora": {
                       "type": "AgoraTransportConfig",
                       "id": 3
+                    },
+                    "trtc": {
+                      "type": "TRTCTransportConfig",
+                      "id": 4
                     }
                   }
                 },
@@ -434,6 +439,88 @@
                       "id": 3
                     }
                   }
+                },
+                "TRTCTransportConfig": {
+                  "oneofs": {
+                    "_role": {
+                      "oneof": [
+                        "role"
+                      ]
+                    },
+                    "_scene": {
+                      "oneof": [
+                        "scene"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "sdkAppId": {
+                      "type": "uint32",
+                      "id": 2,
+                      "protoName": "sdk_app_id"
+                    },
+                    "userId": {
+                      "type": "string",
+                      "id": 3,
+                      "protoName": "user_id"
+                    },
+                    "userSig": {
+                      "type": "string",
+                      "id": 4,
+                      "protoName": "user_sig"
+                    },
+                    "roomId": {
+                      "type": "uint32",
+                      "id": 5,
+                      "protoName": "room_id"
+                    },
+                    "strRoomId": {
+                      "type": "string",
+                      "id": 6,
+                      "protoName": "str_room_id"
+                    },
+                    "role": {
+                      "type": "int32",
+                      "id": 7,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "streamId": {
+                      "type": "string",
+                      "id": 8,
+                      "protoName": "stream_id"
+                    },
+                    "userDefineRecordId": {
+                      "type": "string",
+                      "id": 9,
+                      "protoName": "user_define_record_id"
+                    },
+                    "privateMapKey": {
+                      "type": "string",
+                      "id": 10,
+                      "protoName": "private_map_key"
+                    },
+                    "businessInfo": {
+                      "type": "string",
+                      "id": 11,
+                      "protoName": "business_info"
+                    },
+                    "scene": {
+                      "type": "int32",
+                      "id": 12,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    }
+                  },
+                  "reserved": [
+                    [
+                      1,
+                      1
+                    ],
+                    "room_session"
+                  ]
                 }
               }
             }
