@@ -147,6 +147,26 @@ test("Spectrum RTC encodes the selected destination", async (t) => {
       extraAttributes: { agent: "test" },
     },
     { type: "agora", channelName: "room", token: "pub", uid: 42 },
+    {
+      type: "trtc",
+      sdkAppId: 123,
+      userId: "publisher",
+      userSig: " test/+== ",
+      strRoomId: "main-room",
+      role: 21,
+      streamId: "stream",
+      userDefineRecordId: "record",
+      privateMapKey: "test-map-key",
+      businessInfo: "{}",
+      scene: 0,
+    },
+    {
+      type: "trtc",
+      sdkAppId: 123,
+      userId: "publisher",
+      userSig: "test",
+      roomId: 42,
+    },
   ] satisfies SpectrumTransport[]) {
     const rtc = await server(t, {
       protocol: spectrum,
@@ -219,6 +239,21 @@ test("model validation, prewarming and retry after a failed detail lookup", asyn
     /nonzero/,
   );
   const s = newAvatarSession({ ...config, model: "spectrum" });
+  assert.throws(
+    () =>
+      newAvatarSession({
+        ...config,
+        model: "spectrum",
+        transport: {
+          type: "trtc",
+          sdkAppId: 123,
+          userId: "publisher",
+          userSig: " ",
+          roomId: 42,
+        },
+      }),
+    /userSig/,
+  );
   t.after(() => s.close());
   await assert.rejects(s.init(), /expression metadata/);
   await s.init();

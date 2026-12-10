@@ -106,7 +106,7 @@ test("header auth, token expiry, configuration and ordered concurrent audio requ
   await assert.rejects(session.start(), /cannot be restarted/);
 });
 
-for (const egress of ["livekit", "agora"] as const)
+for (const egress of ["livekit", "agora", "trtc"] as const)
   test(`${egress} egress, query auth, Opus pass-through and interrupt after end`, async (t) => {
     const backend = await server(t);
     let frameCount = 0;
@@ -122,14 +122,29 @@ for (const egress of ["livekit", "agora"] as const)
               idleTimeout: 25,
             },
           }
-        : {
-            agoraEgress: {
-              channelName: "channel-1",
-              token: "agora-token",
-              uid: 42,
-              publisherId: "publisher",
-            },
-          };
+        : egress === "trtc"
+          ? {
+              trtcEgress: {
+                sdkAppId: 123,
+                userId: "publisher",
+                userSig: " test/+== ",
+                roomId: 0xffffffff,
+                role: 20 as const,
+                streamId: "stream",
+                userDefineRecordId: "record",
+                privateMapKey: "test-map-key",
+                businessInfo: "{}",
+                scene: 0 as const,
+              },
+            }
+          : {
+              agoraEgress: {
+                channelName: "channel-1",
+                token: "agora-token",
+                uid: 42,
+                publisherId: "publisher",
+              },
+            };
     const session = newAvatarSession({
       ...backend.config,
       ...config,
@@ -147,13 +162,13 @@ for (const egress of ["livekit", "agora"] as const)
     assert.equal(url.searchParams.get("appId"), "app & id");
     assert.equal(url.searchParams.get("sessionKey"), "session & token");
     const handshake = backend.messages[0]!.clientConfigureSession;
-    assert.equal(handshake.egressType, egress === "livekit" ? 1 : 2);
+    assert.equal(
+      handshake.egressType,
+      { livekit: 1, agora: 2, trtc: 3 }[egress],
+    );
     assert.equal(handshake.audioFormat, 1);
     assert.equal(handshake.bitrate, 32000);
-    assert.deepEqual(
-      handshake[egress === "livekit" ? "livekitEgress" : "agoraEgress"],
-      Object.values(config)[0],
-    );
+    assert.deepEqual(handshake[`${egress}Egress`], Object.values(config)[0]);
     await assert.rejects(session.interrupt(), /No request/);
     const id = await session.sendAudio(Buffer.from("OggS"));
     assert.equal(await session.sendAudio(Buffer.alloc(0), true), id);

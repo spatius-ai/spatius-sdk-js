@@ -78,7 +78,7 @@ export function classifyError(context: ErrorContext): AvatarSDKErrorCode {
   const has = (...values: string[]) =>
     values.some((value) => text.includes(value));
   if (code === "3" || code === "INVALID_ARGUMENT")
-    return has("livekit", "agora", "egress")
+    return has("livekit", "agora", "trtc", "egress")
       ? C.invalidEgressConfig
       : C.invalidRequest;
   if (code === "16" || code === "UNAUTHENTICATED") return C.invalidEgressConfig;
@@ -105,6 +105,8 @@ export function classifyError(context: ErrorContext): AvatarSDKErrorCode {
     has(
       "livekit_egress",
       "agora_egress",
+      "trtc_egress",
+      "trtc requires",
       "missing livekit credentials",
       "provide api_token or both api_key and api_secret",
       "unauthorized",
