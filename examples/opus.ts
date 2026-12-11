@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { newAvatarSession } from "../src/index.js";
+import { newPrismSession } from "../src/index.js";
 
 // Input must be raw mono s16le PCM, not a WAV file (no container header).
 const pcm = await readFile(process.argv[2]!);
-await using session = newAvatarSession({
+await using session = newPrismSession({
   apiKey: process.env.SPATIUS_API_KEY!,
   appId: process.env.SPATIUS_APP_ID!,
   avatarId: process.env.SPATIUS_AVATAR_ID!,

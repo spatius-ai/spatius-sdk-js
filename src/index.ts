@@ -1,8 +1,15 @@
 export type { AvatarDetail } from "./network.js";
-export { AvatarSession, newAvatarSession, generateLogId } from "./session.js";
+export {
+  PrismSession,
+  SpectrumSession,
+  newPrismSession,
+  newSpectrumSession,
+  generateLogId,
+} from "./session.js";
 export {
   AudioFormat,
-  type SessionConfig,
+  type PrismSessionConfig,
+  type SpectrumSessionConfig,
   type Model,
   type SpectrumTransport,
   type LiveKitEgressConfig,

@@ -4,8 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { OggOpusEncoder, oggPage } from "../src/audio-encoder.js";
 import {
   configureTelemetry,
-  newAvatarSession,
-  type SessionConfig,
+  newPrismSession,
+  type PrismSessionConfig,
 } from "../src/index.js";
 import { server, waitFor, encode } from "./server.js";
 
@@ -78,7 +78,7 @@ test("Ogg lacing terminates exact 255-byte multiples, CRC and 64-bit granules", 
 });
 
 test("configuration rejects unsupported encoder inputs without restricting pass-through", () => {
-  const base: SessionConfig = {
+  const base: PrismSessionConfig = {
     apiKey: "key",
     appId: "app",
     avatarId: "avatar",
@@ -97,11 +97,11 @@ test("configuration rejects unsupported encoder inputs without restricting pass-
     { oggOpusEncoder: { application: "unknown" } },
   ])
     assert.throws(
-      () => newAvatarSession({ ...base, ...changes } as SessionConfig),
+      () => newPrismSession({ ...base, ...changes } as PrismSessionConfig),
       TypeError,
     );
   assert.doesNotThrow(() =>
-    newAvatarSession({ ...base, sampleRate: 44100, oggOpusEncoder: undefined }),
+    newPrismSession({ ...base, sampleRate: 44100, oggOpusEncoder: undefined }),
   );
 });
 
@@ -299,7 +299,7 @@ test("empty requests, single-sample tail, unaligned PCM, bounded retention and r
 test("session encodes ordered concurrent chunks, empty ends, isolated callbacks and distinct streams", async (t) => {
   const backend = await server(t);
   const completed = new Map<string, Buffer>();
-  const session = newAvatarSession({
+  const session = newPrismSession({
     ...backend.config,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
@@ -350,7 +350,7 @@ test("session encodes ordered concurrent chunks, empty ends, isolated callbacks 
 test("interrupt, server failure and close discard encoders; long sends yield to the event loop", async (t) => {
   const backend = await server(t);
   let callbacks = 0;
-  const session = newAvatarSession({
+  const session = newPrismSession({
     ...backend.config,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
@@ -389,7 +389,7 @@ test("interrupt, server failure and close discard encoders; long sends yield to 
 
 test("WebSocket send failures free the encoder and allow a fresh request", async (t) => {
   const backend = await server(t);
-  const session = newAvatarSession({
+  const session = newPrismSession({
     ...backend.config,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
