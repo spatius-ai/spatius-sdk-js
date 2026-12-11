@@ -109,18 +109,20 @@ export async function server(
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
   const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const config = {
+    apiKey: "test-api-key",
+    appId: "app & id",
+    avatarId: "avatar/123",
+    consoleEndpointUrl: `${url}/v1/console/`,
+    ingressEndpointUrl: `${url}/v2/driveningress/?keep=1`,
+  };
   return {
     url,
     requests,
     upgrades,
     messages,
     sockets,
-    config: {
-      apiKey: "test-api-key",
-      appId: "app & id",
-      avatarId: "avatar/123",
-      consoleEndpointUrl: `${url}/v1/console/`,
-      ingressEndpointUrl: `${url}/v2/driveningress/?keep=1`,
-    },
+    config,
+    prismConfig: { ...config, agoraEgress: { channelName: "room" } },
   };
 }

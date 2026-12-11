@@ -49,7 +49,6 @@ export interface OggOpusEncoderConfig {
 
 export type Model = "prism" | "spectrum";
 export type SpectrumTransport =
-  | { type: "websocket" }
   | {
       type: "livekit";
       url: string;
@@ -97,8 +96,6 @@ function normalizeTRTC<T extends TRTCEgressConfig>(options: T): Readonly<T> {
 
 function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
   switch (transport.type) {
-    case "websocket":
-      return Object.freeze({ type: "websocket" });
     case "livekit": {
       const url = new URL(transport.url);
       if (
@@ -161,8 +158,6 @@ interface SharedSessionConfig {
   consoleEndpointUrl?: string;
   ingressEndpointUrl?: string;
   extraParams?: Record<string, string>;
-  /** Receives the complete binary protobuf envelope, not decoded animation data. */
-  transportFrames?: (data: Uint8Array, isLast: boolean) => void;
   onError?: (error: import("./errors.js").AvatarSDKError) => void;
   onClose?: () => void;
   /** Timeout per HTTP exchange / WebSocket upgrade / protocol handshake. */
@@ -175,15 +170,22 @@ interface PrismEgressOptions {
   trtcEgress?: TRTCEgressConfig;
 }
 
-export interface PrismSessionConfig
-  extends SharedSessionConfig, PrismEgressOptions {
-  model?: never;
-  transport?: never;
-}
+/** Exactly one Prism RTC provider, with no implicit output destination. */
+export type PrismOutput = {
+  [K in keyof PrismEgressOptions]-?: Required<Pick<PrismEgressOptions, K>> & {
+    [Other in Exclude<keyof PrismEgressOptions, K>]?: never;
+  };
+}[keyof PrismEgressOptions];
+
+export type PrismSessionConfig = SharedSessionConfig &
+  PrismOutput & {
+    model?: never;
+    transport?: never;
+  };
 
 export interface SpectrumSessionConfig extends SharedSessionConfig {
   model?: never;
-  transport?: SpectrumTransport;
+  transport: SpectrumTransport;
   livekitEgress?: never;
   agoraEgress?: never;
   trtcEgress?: never;
@@ -205,11 +207,18 @@ export function normalizeConfig(config: SessionConfig) {
     config.livekitEgress,
     config.agoraEgress,
     config.trtcEgress,
-  ].filter(Boolean);
+  ].filter((option) => option !== undefined);
   if (model === "spectrum" && egress.length)
     throw new TypeError("Egress options require a PrismSession");
   if (egress.length > 1)
     throw new TypeError("Configure only one egress provider");
+  if (
+    egress.some(
+      (option) =>
+        !option || typeof option !== "object" || Array.isArray(option),
+    )
+  )
+    throw new TypeError("Invalid Prism egress configuration");
   const result = {
     ...config,
     model,
@@ -262,14 +271,17 @@ export function normalizeConfig(config: SessionConfig) {
   )
     throw new TypeError("extraParams values must be strings");
   if (result.region !== "auto") applyRegion(result, result.region);
-  Object.defineProperty(result, "model", {
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(result, "transport", {
-    writable: false,
-    configurable: false,
-  });
+  for (const key of [
+    "model",
+    "transport",
+    "livekitEgress",
+    "agoraEgress",
+    "trtcEgress",
+  ])
+    Object.defineProperty(result, key, {
+      writable: false,
+      configurable: false,
+    });
   return result;
 }
 

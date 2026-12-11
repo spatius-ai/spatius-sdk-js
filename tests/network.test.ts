@@ -211,7 +211,7 @@ for (const [status, body, code] of [
         res.end(body);
       },
     });
-    const session = newPrismSession(backend.config);
+    const session = newPrismSession(backend.prismConfig);
     await assert.rejects(session.init(), (error: unknown) => {
       assert.ok(error instanceof SessionTokenError);
       assert.equal(error.code, code);
@@ -223,7 +223,7 @@ for (const [status, body, code] of [
 
 test("token timeout is structured; closing during init cannot resurrect the session", async (t) => {
   const backend = await server(t, { http: () => {} });
-  const session = newPrismSession({ ...backend.config, timeoutMs: 100 });
+  const session = newPrismSession({ ...backend.prismConfig, timeoutMs: 100 });
   await assert.rejects(session.init(), {
     code: "connectionFailed",
     phase: "session_token",
@@ -234,7 +234,7 @@ test("token timeout is structured; closing during init cannot resurrect the sess
       release = () => res.end('{"sessionToken":"late"}');
     },
   });
-  const other = newPrismSession(delayed.config);
+  const other = newPrismSession(delayed.prismConfig);
   const rejected = assert.rejects(other.init(), { code: "connectionClosed" });
   await waitFor(() => !!release);
   await other.close();
@@ -254,7 +254,7 @@ test("prefetch is opt-in, reuses matching tokens, isolates credentials, and hono
   assert.equal(backend.requests.length, 0);
   assert.equal((await prewarm(options)).sessionTokenPrefetched, true);
   assert.equal(backend.requests.length, 1);
-  const session = newPrismSession(backend.config);
+  const session = newPrismSession(backend.prismConfig);
   await session.init();
   await session.close();
   assert.equal(backend.requests.length, 1);
@@ -263,13 +263,13 @@ test("prefetch is opt-in, reuses matching tokens, isolates credentials, and hono
     { appId: "other-app" },
     { consoleEndpointUrl: `${backend.url}/different` },
   ]) {
-    const isolated = newPrismSession({ ...backend.config, ...difference });
+    const isolated = newPrismSession({ ...backend.prismConfig, ...difference });
     await isolated.init();
     await isolated.close();
   }
   assert.equal(backend.requests.length, 4);
   await prewarm({ ...options, sessionExpireAt: new Date(Date.now() + 59_000) });
-  const expired = newPrismSession(backend.config);
+  const expired = newPrismSession(backend.prismConfig);
   await expired.init();
   await expired.close();
   assert.equal(backend.requests.length, 6);

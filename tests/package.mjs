@@ -83,13 +83,14 @@ try {
     sdk.configureTelemetry('');
     if ('newAvatarSession' in sdk || 'AvatarSession' in sdk) throw new Error('Unexpected beta API');
     const config = { apiKey: 'key', appId: 'app', avatarId: 'avatar', region: 'us-west' };
-    const session = sdk.newPrismSession(config);
+    const prismConfig = { ...config, agoraEgress: { channelName: 'room' } };
+    const session = sdk.newPrismSession(prismConfig);
     if (session.config.sampleRate !== 16000 || !(session instanceof sdk.PrismSession)) throw new Error('Invalid Prism export');
-    if (!(sdk.newSpectrumSession(config) instanceof sdk.SpectrumSession)) throw new Error('Invalid Spectrum export');
+    if (!(sdk.newSpectrumSession({ ...config, transport: { type: 'agora', channelName: 'room', token: 'pub', uid: 42 } }) instanceof sdk.SpectrumSession)) throw new Error('Invalid Spectrum export');
     if (!session.config.ingressEndpointUrl.includes('api.us-west.spatius.ai')) throw new Error('Invalid endpoint');
     (async () => {
       let completed;
-      const encoded = new sdk.PrismSession({ ...config, audioFormat: 'ogg_opus', oggOpusEncoder: {}, onEncodedAudio: (_, bytes) => { completed = Buffer.from(bytes); } });
+      const encoded = new sdk.PrismSession({ ...prismConfig, audioFormat: 'ogg_opus', oggOpusEncoder: {}, onEncodedAudio: (_, bytes) => { completed = Buffer.from(bytes); } });
       // Exercise the installed ESM/CJS asset loader and session integration without network access.
       encoded.state = 'open';
       encoded.socket = { readyState: 1, send: (_, callback) => callback() };
@@ -110,7 +111,7 @@ try {
       `import * as sdk from '@spatius/server-sdk';
       const credentials = { apiKey: 'key', appId: 'app', avatarId: 'avatar' };
       const pc: sdk.PrismSessionConfig = { ...credentials, agoraEgress: { channelName: 'room' } };
-      const sc: sdk.SpectrumSessionConfig = { ...credentials, transport: { type: 'websocket' } };
+      const sc: sdk.SpectrumSessionConfig = { ...credentials, transport: { type: 'agora', channelName: 'room', token: 'pub', uid: 42 } };
       const prism: sdk.PrismSession = sdk.newPrismSession(pc);
       const spectrum: sdk.SpectrumSession = sdk.newSpectrumSession(sc);
       new sdk.PrismSession(pc);
@@ -122,6 +123,19 @@ try {
       spectrum.userSpeakStart();
       spectrum.userSpeakEnd();
       spectrum.beginReply({ expressions: [spectrum.getAvatarDetail().defaultEmotion] });
+      const rtc: sdk.SpectrumTransport = spectrum.config.transport;
+      // @ts-expect-error Prism requires an RTC output provider
+      new sdk.PrismSession(credentials);
+      // @ts-expect-error Prism cannot configure two output providers
+      sdk.newPrismSession({ ...pc, trtcEgress: { sdkAppId: 42, userId: 'u', userSig: 'sig', roomId: 1 } });
+      // @ts-expect-error Prism does not expose downstream frames
+      prism.config.transportFrames;
+      // @ts-expect-error Spectrum has no implicit output transport
+      sdk.newSpectrumSession(credentials);
+      // @ts-expect-error WebSocket is not a Spectrum destination
+      new sdk.SpectrumSession({ ...credentials, transport: { type: 'websocket' } });
+      // @ts-expect-error Spectrum does not expose downstream frames
+      spectrum.config.transportFrames;
       // @ts-expect-error Spectrum config cannot be used for Prism
       sdk.newPrismSession(sc);
       // @ts-expect-error Prism config cannot be used for Spectrum

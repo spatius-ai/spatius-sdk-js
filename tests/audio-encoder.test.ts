@@ -82,6 +82,7 @@ test("configuration rejects unsupported encoder inputs without restricting pass-
     apiKey: "key",
     appId: "app",
     avatarId: "avatar",
+    agoraEgress: { channelName: "test" },
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
   };
@@ -300,7 +301,7 @@ test("session encodes ordered concurrent chunks, empty ends, isolated callbacks 
   const backend = await server(t);
   const completed = new Map<string, Buffer>();
   const session = newPrismSession({
-    ...backend.config,
+    ...backend.prismConfig,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
     onEncodedAudio: (id, data) => {
@@ -390,7 +391,7 @@ test("interrupt, server failure and close discard encoders; long sends yield to 
 test("WebSocket send failures free the encoder and allow a fresh request", async (t) => {
   const backend = await server(t);
   const session = newPrismSession({
-    ...backend.config,
+    ...backend.prismConfig,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
   });

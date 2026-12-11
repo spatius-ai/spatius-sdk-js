@@ -12,17 +12,12 @@ configureTelemetry("");
 
 test("header auth, token expiry, configuration and ordered concurrent audio requests", async (t) => {
   const backend = await server(t);
-  const frames: { data: Uint8Array; last: boolean }[] = [];
   let closed = 0;
   const session = newPrismSession({
-    ...backend.config,
+    ...backend.prismConfig,
     sampleRate: 24000,
     expireAt: new Date("2030-05-06T07:08:09.987Z"),
     extraParams: { quality: "high" },
-    transportFrames: (data, last) => {
-      frames.push({ data, last });
-      throw new Error("application error");
-    },
     onClose: () => {
       closed++;
       throw new Error("application error");
@@ -49,16 +44,14 @@ test("header auth, token expiry, configuration and ordered concurrent audio requ
     {
       bitrate: 0,
       audioFormat: 0,
-      transportCompression: 0,
-      egressType: 0,
       ...backend.messages[0]?.clientConfigureSession,
     },
     {
       sampleRate: 24000,
       bitrate: 0,
       audioFormat: 0,
-      transportCompression: 0,
-      egressType: 0,
+      egressType: 2,
+      agoraEgress: { channelName: "room" },
       extraParams: { quality: "high" },
     },
   );
@@ -87,17 +80,7 @@ test("header auth, token expiry, configuration and ordered concurrent audio requ
   assert.ok(
     backend.messages.slice(1).every((m) => !m.clientAudioInput.traceContext),
   );
-  // Preserve the entire envelope, including fields this SDK does not know yet.
-  const animation = Buffer.concat([
-    encode({ type: 5, serverResponseAnimation: { reqId: ids[0], end: true } }),
-    Buffer.from([0x98, 0x06, 0x07]),
-  ]);
-  backend.sockets[0]!.send(animation);
-  backend.sockets[0]!.send(animation);
-  await waitFor(() => frames.length === 2);
-  assert.deepEqual(Buffer.from(frames[0]!.data), animation);
-  assert.equal(frames[0]!.last, true);
-  await assert.rejects(session.interrupt(), /egress/);
+  assert.equal(await session.interrupt(), ids[2]);
   await Promise.all([session.close(), session.close()]);
   assert.equal(closed, 1);
   await assert.rejects(session.sendAudio(Buffer.alloc(0), true), {
@@ -109,7 +92,6 @@ test("header auth, token expiry, configuration and ordered concurrent audio requ
 for (const egress of ["livekit", "agora", "trtc"] as const)
   test(`${egress} egress, query auth, Opus pass-through and interrupt after end`, async (t) => {
     const backend = await server(t);
-    let frameCount = 0;
     const config =
       egress === "livekit"
         ? {
@@ -151,7 +133,6 @@ for (const egress of ["livekit", "agora", "trtc"] as const)
       useQueryAuth: true,
       audioFormat: "ogg_opus",
       bitrate: 32000,
-      transportFrames: () => frameCount++,
     });
     t.after(() => session.close());
     await session.init();
@@ -180,11 +161,7 @@ for (const egress of ["livekit", "agora", "trtc"] as const)
       type: 7,
       clientInterrupt: { reqId: id },
     });
-    backend.sockets[0]!.send(
-      encode({ type: 5, serverResponseAnimation: { reqId: id, end: true } }),
-    );
     await session.close();
-    assert.equal(frameCount, 0);
   });
 
 for (const [name, reply, expected] of [
@@ -213,7 +190,7 @@ for (const [name, reply, expected] of [
     const backend = await server(t, { handshake: (ws) => ws.send(reply) });
     let closed = 0;
     const session = newPrismSession({
-      ...backend.config,
+      ...backend.prismConfig,
       onClose: () => closed++,
     });
     await session.init();
@@ -228,7 +205,7 @@ for (const [name, reply, expected] of [
 
 test("upgrade rejection preserves HTTP status and server body", async (t) => {
   const backend = await server(t, { rejectUpgrade: true });
-  const session = newPrismSession(backend.config);
+  const session = newPrismSession(backend.prismConfig);
   await session.init();
   await assert.rejects(session.start(), (error: unknown) => {
     assert.ok(error instanceof AvatarSDKError);
@@ -242,13 +219,13 @@ test("upgrade rejection preserves HTTP status and server body", async (t) => {
 
 test("silent handshake times out and explicit close cancels a pending start", async (t) => {
   const backend = await server(t, { handshake: () => {} });
-  const session = newPrismSession({ ...backend.config, timeoutMs: 100 });
+  const session = newPrismSession({ ...backend.prismConfig, timeoutMs: 100 });
   await session.init();
   await assert.rejects(session.start(), {
     code: "connectionFailed",
     phase: "websocket_handshake",
   });
-  const second = newPrismSession(backend.config);
+  const second = newPrismSession(backend.prismConfig);
   await second.init();
   const rejected = assert.rejects(second.start(), { code: "connectionClosed" });
   await waitFor(() => backend.messages.length === 2);
@@ -261,7 +238,7 @@ test("runtime errors and malformed frames do not break callbacks; abnormal close
   const errors: AvatarSDKError[] = [];
   let closed = 0;
   const session = newPrismSession({
-    ...backend.config,
+    ...backend.prismConfig,
     onError: (error) => {
       errors.push(error);
       throw new Error("callback");

@@ -21,16 +21,6 @@ interface Envelope {
   type: number;
   serverConfirmSession?: { connectionId?: string };
   serverError?: ServerErrorMessage;
-  serverResponseMotion?: {
-    connectionId?: string;
-    reqId?: string;
-    end?: boolean;
-  };
-  serverResponseAnimation?: {
-    connectionId?: string;
-    reqId?: string;
-    end?: boolean;
-  };
 }
 
 export function encodeMessage(
