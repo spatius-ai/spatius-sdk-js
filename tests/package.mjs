@@ -81,12 +81,15 @@ try {
   );
   const sample = `
     sdk.configureTelemetry('');
-    const session = sdk.newAvatarSession({ apiKey: 'key', appId: 'app', avatarId: 'avatar', region: 'us-west' });
-    if (session.config.sampleRate !== 16000 || !(session instanceof sdk.AvatarSession)) throw new Error('Invalid SDK export');
+    if ('newAvatarSession' in sdk || 'AvatarSession' in sdk) throw new Error('Unexpected beta API');
+    const config = { apiKey: 'key', appId: 'app', avatarId: 'avatar', region: 'us-west' };
+    const session = sdk.newPrismSession(config);
+    if (session.config.sampleRate !== 16000 || !(session instanceof sdk.PrismSession)) throw new Error('Invalid Prism export');
+    if (!(sdk.newSpectrumSession(config) instanceof sdk.SpectrumSession)) throw new Error('Invalid Spectrum export');
     if (!session.config.ingressEndpointUrl.includes('api.us-west.spatius.ai')) throw new Error('Invalid endpoint');
     (async () => {
       let completed;
-      const encoded = sdk.newAvatarSession({ apiKey: 'key', appId: 'app', avatarId: 'avatar', audioFormat: 'ogg_opus', oggOpusEncoder: {}, onEncodedAudio: (_, bytes) => { completed = Buffer.from(bytes); } });
+      const encoded = new sdk.PrismSession({ ...config, audioFormat: 'ogg_opus', oggOpusEncoder: {}, onEncodedAudio: (_, bytes) => { completed = Buffer.from(bytes); } });
       // Exercise the installed ESM/CJS asset loader and session integration without network access.
       encoded.state = 'open';
       encoded.socket = { readyState: 1, send: (_, callback) => callback() };
@@ -104,11 +107,43 @@ try {
   for (const filename of ["consumer.mts", "consumer.cts"]) {
     writeFileSync(
       join(temp, filename),
-      `import { newAvatarSession, type SessionConfig } from '@spatius/server-sdk';
-      const config: SessionConfig = { apiKey: 'key', appId: 'app', avatarId: 'avatar', audioFormat: 'ogg_opus' };
-      const session = newAvatarSession(config);
-      const pending: Promise<string> = session.sendAudio(new Uint8Array(), true);
-      void pending;
+      `import * as sdk from '@spatius/server-sdk';
+      const credentials = { apiKey: 'key', appId: 'app', avatarId: 'avatar' };
+      const pc: sdk.PrismSessionConfig = { ...credentials, agoraEgress: { channelName: 'room' } };
+      const sc: sdk.SpectrumSessionConfig = { ...credentials, transport: { type: 'websocket' } };
+      const prism: sdk.PrismSession = sdk.newPrismSession(pc);
+      const spectrum: sdk.SpectrumSession = sdk.newSpectrumSession(sc);
+      new sdk.PrismSession(pc);
+      new sdk.SpectrumSession(sc);
+      for (const session of [prism, spectrum]) {
+        const send: Promise<string> = session.sendAudio(new Uint8Array(), true);
+        const interrupt: Promise<string> = session.interrupt();
+      }
+      spectrum.userSpeakStart();
+      spectrum.userSpeakEnd();
+      spectrum.beginReply({ expressions: [spectrum.getAvatarDetail().defaultEmotion] });
+      // @ts-expect-error Spectrum config cannot be used for Prism
+      sdk.newPrismSession(sc);
+      // @ts-expect-error Prism config cannot be used for Spectrum
+      new sdk.SpectrumSession(pc);
+      // @ts-expect-error Prism does not have expression metadata
+      prism.getAvatarDetail();
+      // @ts-expect-error Prism does not have ASR turns
+      prism.userSpeakStart();
+      // @ts-expect-error Prism does not have ASR turns
+      prism.userSpeakEnd();
+      // @ts-expect-error Prism does not have explicit replies
+      prism.beginReply({ expressions: ['calm'] });
+      // @ts-expect-error beginReply takes an options object
+      spectrum.beginReply('calm');
+      // @ts-expect-error Removed beta method
+      spectrum.setExpression('calm');
+      // @ts-expect-error Removed beta type
+      type Legacy = sdk.SessionConfig;
+      // @ts-expect-error Removed beta constructor
+      new sdk.AvatarSession(credentials);
+      // @ts-expect-error Removed beta factory
+      sdk.newAvatarSession(credentials);
     `,
     );
   }

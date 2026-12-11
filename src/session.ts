@@ -5,7 +5,9 @@ import type { Span } from "@opentelemetry/api";
 import { OggOpusEncoder } from "./audio-encoder.js";
 import {
   normalizeConfig,
-  type SessionConfig,
+  type Model,
+  type PrismSessionConfig,
+  type SpectrumSessionConfig,
   type ResolvedConfig,
 } from "./config.js";
 import {
@@ -47,16 +49,16 @@ type State =
   | "closing"
   | "closed";
 
-export class AvatarSession {
+abstract class Session {
   readonly config: Readonly<ResolvedConfig>;
   private state: State = "new";
   private token?: string;
   private socket?: WebSocket;
   private detail?: AvatarDetail;
-  private turn: "idle" | "listening" | "awaiting_expression" | "replying" =
+  protected turn: "idle" | "listening" | "awaiting_expression" | "replying" =
     "idle";
   private currentReqId?: string;
-  private lastReqId?: string;
+  protected lastReqId?: string;
   private sessionStarted?: number;
   private requests = new Map<
     string,
@@ -74,8 +76,15 @@ export class AvatarSession {
   private cancelStart?: () => void;
   connectionId?: string;
 
-  constructor(config: SessionConfig) {
-    this.config = normalizeConfig(config);
+  protected constructor(
+    config: PrismSessionConfig | SpectrumSessionConfig,
+    model: Model,
+  ) {
+    if (config.model !== undefined)
+      throw new TypeError(
+        "Choose the session model with its constructor, not config.model",
+      );
+    this.config = normalizeConfig({ ...config, model });
   }
 
   async init(): Promise<void> {
@@ -357,84 +366,19 @@ export class AvatarSession {
     };
   }
 
-  private requireSpectrum(call: string): void {
-    if (this.config.model !== "spectrum")
-      throw new Error(call + "() requires model=spectrum");
-  }
-
-  getAvatarDetail(): AvatarDetail {
-    this.requireSpectrum("getAvatarDetail");
+  protected requireDetail(): AvatarDetail {
     if (!this.detail)
       throw new Error("Call init() with an avatarId before getAvatarDetail()");
     return this.detail;
   }
 
-  private orderError(call: string, expected: string): Error {
+  protected orderError(call: string, expected: string): Error {
     return new Error(
       `${call}(): state=${this.turn}, reqId=${this.lastReqId ?? "<none>"}; ${expected}`,
     );
   }
 
-  async userSpeakStart(): Promise<string> {
-    this.requireSpectrum("userSpeakStart");
-    return this.enqueueAudio(async () => {
-      this.requireOpen();
-      const id = generateLogId();
-      if (this.turn === "listening")
-        console.warn(
-          `userSpeakStart(): replacing reqId=${this.lastReqId}; check whether ASR reported speech start twice`,
-        );
-      await this.send({ type: 7, clientUserSpeakStart: { reqId: id } }, id);
-      if (this.lastReqId) this.finishRequest(this.lastReqId);
-      this.lastReqId = id;
-      this.turn = "listening";
-      return id;
-    });
-  }
-
-  async userSpeakEnd(): Promise<string> {
-    this.requireSpectrum("userSpeakEnd");
-    return this.enqueueAudio(async () => {
-      this.requireOpen();
-      if (this.turn !== "listening")
-        throw this.orderError(
-          "userSpeakEnd",
-          this.turn === "awaiting_expression"
-            ? "speech already ended; call setExpression() or sendAudio()"
-            : "call userSpeakStart() first",
-        );
-      const id = this.lastReqId!;
-      await this.send({ type: 9, clientUserSpeakEnd: { reqId: id } }, id);
-      this.turn = "awaiting_expression";
-      return id;
-    });
-  }
-
-  async setExpression(...labels: string[]): Promise<string> {
-    this.requireSpectrum("setExpression");
-    return this.enqueueAudio(async () => {
-      this.requireOpen();
-      if (this.turn === "listening")
-        throw this.orderError("setExpression", "call userSpeakEnd() first");
-      if (this.turn === "replying")
-        throw this.orderError(
-          "setExpression",
-          "continue the reply with sendAudio()",
-        );
-      if (!labels.length || new Set(labels).size !== labels.length)
-        throw new TypeError("Provide one or more unique expression labels");
-      const { availableEmotions } = this.getAvatarDetail();
-      for (const label of labels) {
-        if (!availableEmotions.includes(label))
-          throw new TypeError(
-            `Unsupported emotion ${JSON.stringify(label)}; available emotions: ${availableEmotions.join(", ")}`,
-          );
-      }
-      return this.startReply(labels);
-    });
-  }
-
-  private async startReply(labels: readonly string[]): Promise<string> {
+  protected async startReply(labels: readonly string[]): Promise<string> {
     const reqId =
       this.turn === "awaiting_expression" ? this.lastReqId! : generateLogId();
     await this.send(
@@ -465,7 +409,7 @@ export class AvatarSession {
         const reqId =
           this.turn === "replying"
             ? this.lastReqId!
-            : await this.startReply([this.getAvatarDetail().defaultEmotion]);
+            : await this.startReply([this.requireDetail().defaultEmotion]);
         await this.transmitAudio(reqId, audio, end);
         if (end) {
           this.turn = "idle";
@@ -582,7 +526,7 @@ export class AvatarSession {
       : this.enqueueAudio(write);
   }
 
-  private enqueueAudio<T>(operation: () => Promise<T>): Promise<T> {
+  protected enqueueAudio<T>(operation: () => Promise<T>): Promise<T> {
     const pending = this.audioQueue.then(operation);
     this.audioQueue = pending.catch(() => {});
     return pending;
@@ -646,7 +590,7 @@ export class AvatarSession {
     await this.close();
   }
 
-  private requireOpen(): void {
+  protected requireOpen(): void {
     if (this.state !== "open" || this.socket?.readyState !== WebSocket.OPEN)
       throw new AvatarSDKError(
         C.connectionClosed,
@@ -655,7 +599,7 @@ export class AvatarSession {
       );
   }
 
-  private async send(
+  protected async send(
     message: Record<string, unknown>,
     reqId: string,
   ): Promise<void> {
@@ -718,7 +662,7 @@ export class AvatarSession {
     }
   }
 
-  private finishRequest(reqId: string, error?: unknown): void {
+  protected finishRequest(reqId: string, error?: unknown): void {
     const request = this.requests.get(reqId);
     if (!request) return;
     request.encoder?.destroy();
@@ -809,6 +753,103 @@ function serverError(error: ServerErrorMessage, phase: string): AvatarSDKError {
   );
 }
 
-export function newAvatarSession(config: SessionConfig): AvatarSession {
-  return new AvatarSession(config);
+export class PrismSession extends Session {
+  declare readonly config: Readonly<
+    ResolvedConfig & { model: "prism"; transport?: never }
+  >;
+
+  constructor(config: PrismSessionConfig) {
+    super(config, "prism");
+  }
+}
+
+export class SpectrumSession extends Session {
+  declare readonly config: Readonly<
+    ResolvedConfig & {
+      model: "spectrum";
+      livekitEgress?: never;
+      agoraEgress?: never;
+      trtcEgress?: never;
+    }
+  >;
+
+  constructor(config: SpectrumSessionConfig) {
+    super(config, "spectrum");
+  }
+
+  getAvatarDetail(): AvatarDetail {
+    return this.requireDetail();
+  }
+
+  async userSpeakStart(): Promise<string> {
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      const id = generateLogId();
+      if (this.turn === "listening")
+        console.warn(
+          `userSpeakStart(): replacing reqId=${this.lastReqId}; check whether ASR reported speech start twice`,
+        );
+      await this.send({ type: 7, clientUserSpeakStart: { reqId: id } }, id);
+      if (this.lastReqId) this.finishRequest(this.lastReqId);
+      this.lastReqId = id;
+      this.turn = "listening";
+      return id;
+    });
+  }
+
+  async userSpeakEnd(): Promise<string> {
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      if (this.turn !== "listening")
+        throw this.orderError(
+          "userSpeakEnd",
+          this.turn === "awaiting_expression"
+            ? "speech already ended; call beginReply() or sendAudio()"
+            : "call userSpeakStart() first",
+        );
+      const id = this.lastReqId!;
+      await this.send({ type: 9, clientUserSpeakEnd: { reqId: id } }, id);
+      this.turn = "awaiting_expression";
+      return id;
+    });
+  }
+
+  async beginReply(options: {
+    expressions: readonly string[];
+  }): Promise<string> {
+    // Snapshot the caller's array before queued operations can yield.
+    const labels = Array.isArray(options?.expressions)
+      ? [...options.expressions]
+      : [];
+    return this.enqueueAudio(async () => {
+      this.requireOpen();
+      if (this.turn === "listening")
+        throw this.orderError("beginReply", "call userSpeakEnd() first");
+      if (this.turn === "replying")
+        throw this.orderError(
+          "beginReply",
+          "continue the reply with sendAudio()",
+        );
+      if (!labels.length || new Set(labels).size !== labels.length)
+        throw new TypeError("Provide one or more unique expression labels");
+      const { availableEmotions } = this.getAvatarDetail();
+      for (const label of labels) {
+        if (!availableEmotions.includes(label))
+          throw new TypeError(
+            `Unsupported emotion ${JSON.stringify(label)}; available emotions: ${availableEmotions.join(", ")}`,
+          );
+      }
+      return this.startReply(labels);
+    });
+  }
+}
+
+export function newPrismSession(config: PrismSessionConfig): PrismSession {
+  return new PrismSession(config);
+}
+
+export function newSpectrumSession(
+  config: SpectrumSessionConfig,
+): SpectrumSession {
+  return new SpectrumSession(config);
 }

@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import {
   configureTelemetry,
-  newAvatarSession,
+  PrismSession,
+  SpectrumSession,
+  newPrismSession,
+  newSpectrumSession,
   prewarm,
   type SpectrumTransport,
 } from "../src/index.js";
@@ -35,10 +38,9 @@ test("Prism and Spectrum sessions coexist and preserve their wire contracts", as
     },
   });
   const frames: Uint8Array[] = [];
-  const prism = newAvatarSession(legacy.config);
-  const session = newAvatarSession({
+  const prism = new PrismSession(legacy.config);
+  const session = new SpectrumSession({
     ...next.config,
-    model: "spectrum",
     ingressEndpointUrl: next.url + "/proxy/v3/driveningress?keep=1",
     transportFrames: (data, end) => {
       if (end) frames.push(data);
@@ -56,17 +58,23 @@ test("Prism and Spectrum sessions coexist and preserve their wire contracts", as
   );
   assert.equal(next.messages[0]!.clientConfigureSession.audioSampleRate, 16000);
   assert.equal(legacy.messages[0]!.clientConfigureSession.sampleRate, 16000);
-  await assert.rejects(prism.userSpeakStart(), /requires model=spectrum/);
-  await assert.rejects(prism.setExpression("happy"), /requires model=spectrum/);
-  assert.throws(() => prism.getAvatarDetail(), /requires model=spectrum/);
+  for (const method of [
+    "getAvatarDetail",
+    "userSpeakStart",
+    "userSpeakEnd",
+    "beginReply",
+    "setExpression",
+  ])
+    assert.equal(method in prism, false, method);
+  assert.equal("setExpression" in session, false);
   const warnings = t.mock.method(console, "warn", () => {});
   const first = await session.userSpeakStart();
   const second = await session.userSpeakStart();
   assert.notEqual(second, first);
   assert.match(warnings.mock.calls[0]!.arguments.join(" "), new RegExp(first));
   await assert.rejects(
-    session.setExpression("happy"),
-    /setExpression.*listening.*userSpeakEnd/,
+    session.beginReply({ expressions: ["happy"] }),
+    /beginReply.*listening.*userSpeakEnd/,
   );
   await assert.rejects(
     session.sendAudio(Buffer.alloc(2)),
@@ -77,10 +85,23 @@ test("Prism and Spectrum sessions coexist and preserve their wire contracts", as
     session.userSpeakEnd(),
     new RegExp("userSpeakEnd.*awaiting_expression.*" + second),
   );
-  await assert.rejects(session.setExpression("invalid"), /Unsupported emotion/);
-  await assert.rejects(session.setExpression("happy", "happy"), /unique/);
-  assert.equal(await session.setExpression("happy", "calm"), second);
-  await assert.rejects(session.setExpression("happy"), /replying/);
+  await assert.rejects(
+    session.beginReply({ expressions: ["invalid"] }),
+    /Unsupported emotion/,
+  );
+  await assert.rejects(
+    session.beginReply({ expressions: ["happy", "happy"] }),
+    /unique/,
+  );
+  await assert.rejects(session.beginReply({ expressions: [] }), /one or more/);
+  assert.equal(
+    await session.beginReply({ expressions: ["happy", "calm"] }),
+    second,
+  );
+  await assert.rejects(
+    session.beginReply({ expressions: ["happy"] }),
+    /replying/,
+  );
   assert.equal(await session.sendAudio(Buffer.from([1, 2])), second);
   const third = await session.userSpeakStart();
   assert.equal(warnings.mock.callCount(), 1);
@@ -178,10 +199,9 @@ test("Spectrum RTC encodes the selected destination", async (t) => {
         );
       },
     });
-    const session = newAvatarSession({
+    const session = newSpectrumSession({
       ...rtc.config,
       ingressEndpointUrl: rtc.url + "/v3/driveningress",
-      model: "spectrum",
       transport,
     });
     t.after(() => session.close());
@@ -213,37 +233,37 @@ test("model validation, prewarming and retry after a failed detail lookup", asyn
     ingressEndpointUrl: api.url + "/v3/driveningress",
   };
   assert.throws(
-    () => newAvatarSession({ ...config, model: "other" as "prism" }),
-    /Unknown avatar model/,
+    // @ts-expect-error The session constructor selects its model.
+    () => new PrismSession({ ...config, model: "spectrum" }),
+    /config.model/,
   );
   assert.throws(
-    () => newAvatarSession({ ...config, transport: { type: "websocket" } }),
-    /model=spectrum/,
+    // @ts-expect-error Prism does not accept Spectrum transport options.
+    () => newPrismSession({ ...config, transport: { type: "websocket" } }),
+    /SpectrumSession/,
   );
   assert.throws(
     () =>
-      newAvatarSession({
+      newSpectrumSession({
         ...config,
-        model: "spectrum",
+        // @ts-expect-error Spectrum does not accept Prism egress options.
         agoraEgress: { channelName: "room" },
       }),
-    /model=prism/,
+    /PrismSession/,
   );
   assert.throws(
     () =>
-      newAvatarSession({
+      newSpectrumSession({
         ...config,
-        model: "spectrum",
         transport: { type: "agora", channelName: "room", token: "t", uid: 0 },
       }),
     /nonzero/,
   );
-  const s = newAvatarSession({ ...config, model: "spectrum" });
+  const s = newSpectrumSession(config);
   assert.throws(
     () =>
-      newAvatarSession({
+      newSpectrumSession({
         ...config,
-        model: "spectrum",
         transport: {
           type: "trtc",
           sdkAppId: 123,
@@ -296,9 +316,8 @@ test("a rejected Spectrum handshake surfaces the server error on the V3 endpoint
       );
     },
   });
-  const s = newAvatarSession({
+  const s = newSpectrumSession({
     ...api.config,
-    model: "spectrum",
     ingressEndpointUrl: api.url + "/v3/driveningress",
   });
   t.after(() => s.close());

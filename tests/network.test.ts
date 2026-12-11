@@ -6,7 +6,7 @@ import { normalizeConfig } from "../src/config.js";
 import { resolveEndpoints } from "../src/network.js";
 import {
   configureTelemetry,
-  newAvatarSession,
+  newPrismSession,
   prewarm,
   SessionTokenError,
 } from "../src/index.js";
@@ -211,7 +211,7 @@ for (const [status, body, code] of [
         res.end(body);
       },
     });
-    const session = newAvatarSession(backend.config);
+    const session = newPrismSession(backend.config);
     await assert.rejects(session.init(), (error: unknown) => {
       assert.ok(error instanceof SessionTokenError);
       assert.equal(error.code, code);
@@ -223,7 +223,7 @@ for (const [status, body, code] of [
 
 test("token timeout is structured; closing during init cannot resurrect the session", async (t) => {
   const backend = await server(t, { http: () => {} });
-  const session = newAvatarSession({ ...backend.config, timeoutMs: 100 });
+  const session = newPrismSession({ ...backend.config, timeoutMs: 100 });
   await assert.rejects(session.init(), {
     code: "connectionFailed",
     phase: "session_token",
@@ -234,7 +234,7 @@ test("token timeout is structured; closing during init cannot resurrect the sess
       release = () => res.end('{"sessionToken":"late"}');
     },
   });
-  const other = newAvatarSession(delayed.config);
+  const other = newPrismSession(delayed.config);
   const rejected = assert.rejects(other.init(), { code: "connectionClosed" });
   await waitFor(() => !!release);
   await other.close();
@@ -254,7 +254,7 @@ test("prefetch is opt-in, reuses matching tokens, isolates credentials, and hono
   assert.equal(backend.requests.length, 0);
   assert.equal((await prewarm(options)).sessionTokenPrefetched, true);
   assert.equal(backend.requests.length, 1);
-  const session = newAvatarSession(backend.config);
+  const session = newPrismSession(backend.config);
   await session.init();
   await session.close();
   assert.equal(backend.requests.length, 1);
@@ -263,13 +263,13 @@ test("prefetch is opt-in, reuses matching tokens, isolates credentials, and hono
     { appId: "other-app" },
     { consoleEndpointUrl: `${backend.url}/different` },
   ]) {
-    const isolated = newAvatarSession({ ...backend.config, ...difference });
+    const isolated = newPrismSession({ ...backend.config, ...difference });
     await isolated.init();
     await isolated.close();
   }
   assert.equal(backend.requests.length, 4);
   await prewarm({ ...options, sessionExpireAt: new Date(Date.now() + 59_000) });
-  const expired = newAvatarSession(backend.config);
+  const expired = newPrismSession(backend.config);
   await expired.init();
   await expired.close();
   assert.equal(backend.requests.length, 6);

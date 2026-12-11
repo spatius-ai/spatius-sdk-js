@@ -7,7 +7,7 @@ import { trace } from "@opentelemetry/api";
 import {
   configureTelemetry,
   shutdownTelemetry,
-  newAvatarSession,
+  newPrismSession,
 } from "../src/index.js";
 import { server, waitFor } from "./server.js";
 
@@ -45,7 +45,7 @@ test("private telemetry exports locally and propagates W3C context only on each 
     `http://127.0.0.1:${(collector.address() as AddressInfo).port}`,
   );
   const backend = await server(t);
-  const session = newAvatarSession(backend.config);
+  const session = newPrismSession(backend.config);
   t.after(() => session.close());
   await session.init();
   await session.start();
@@ -65,7 +65,7 @@ test("private telemetry exports locally and propagates W3C context only on each 
     audio[0].traceContext.traceparent,
     audio[2].traceContext.traceparent,
   );
-  const encoded = newAvatarSession({
+  const encoded = newPrismSession({
     ...backend.config,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},

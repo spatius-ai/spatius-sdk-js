@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  newAvatarSession,
+  newPrismSession,
   configureTelemetry,
   AvatarSDKError,
   generateLogId,
@@ -14,7 +14,7 @@ test("header auth, token expiry, configuration and ordered concurrent audio requ
   const backend = await server(t);
   const frames: { data: Uint8Array; last: boolean }[] = [];
   let closed = 0;
-  const session = newAvatarSession({
+  const session = newPrismSession({
     ...backend.config,
     sampleRate: 24000,
     expireAt: new Date("2030-05-06T07:08:09.987Z"),
@@ -145,7 +145,7 @@ for (const egress of ["livekit", "agora", "trtc"] as const)
                 publisherId: "publisher",
               },
             };
-    const session = newAvatarSession({
+    const session = newPrismSession({
       ...backend.config,
       ...config,
       useQueryAuth: true,
@@ -212,7 +212,7 @@ for (const [name, reply, expected] of [
   test(`handshake rejects ${name} and cleans up`, async (t) => {
     const backend = await server(t, { handshake: (ws) => ws.send(reply) });
     let closed = 0;
-    const session = newAvatarSession({
+    const session = newPrismSession({
       ...backend.config,
       onClose: () => closed++,
     });
@@ -228,7 +228,7 @@ for (const [name, reply, expected] of [
 
 test("upgrade rejection preserves HTTP status and server body", async (t) => {
   const backend = await server(t, { rejectUpgrade: true });
-  const session = newAvatarSession(backend.config);
+  const session = newPrismSession(backend.config);
   await session.init();
   await assert.rejects(session.start(), (error: unknown) => {
     assert.ok(error instanceof AvatarSDKError);
@@ -242,13 +242,13 @@ test("upgrade rejection preserves HTTP status and server body", async (t) => {
 
 test("silent handshake times out and explicit close cancels a pending start", async (t) => {
   const backend = await server(t, { handshake: () => {} });
-  const session = newAvatarSession({ ...backend.config, timeoutMs: 100 });
+  const session = newPrismSession({ ...backend.config, timeoutMs: 100 });
   await session.init();
   await assert.rejects(session.start(), {
     code: "connectionFailed",
     phase: "websocket_handshake",
   });
-  const second = newAvatarSession(backend.config);
+  const second = newPrismSession(backend.config);
   await second.init();
   const rejected = assert.rejects(second.start(), { code: "connectionClosed" });
   await waitFor(() => backend.messages.length === 2);
@@ -260,7 +260,7 @@ test("runtime errors and malformed frames do not break callbacks; abnormal close
   const backend = await server(t);
   const errors: AvatarSDKError[] = [];
   let closed = 0;
-  const session = newAvatarSession({
+  const session = newPrismSession({
     ...backend.config,
     onError: (error) => {
       errors.push(error);

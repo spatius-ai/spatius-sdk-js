@@ -144,10 +144,7 @@ function normalizeTransport(transport: SpectrumTransport): SpectrumTransport {
   }
 }
 
-export interface SessionConfig {
-  /** Defaults to Prism V2. Spectrum V3 is selected per session. */
-  model?: Model;
-  transport?: SpectrumTransport;
+interface SharedSessionConfig {
   avatarId: string;
   apiKey: string;
   appId: string;
@@ -163,9 +160,6 @@ export interface SessionConfig {
   region?: string;
   consoleEndpointUrl?: string;
   ingressEndpointUrl?: string;
-  livekitEgress?: LiveKitEgressConfig;
-  agoraEgress?: AgoraEgressConfig;
-  trtcEgress?: TRTCEgressConfig;
   extraParams?: Record<string, string>;
   /** Receives the complete binary protobuf envelope, not decoded animation data. */
   transportFrames?: (data: Uint8Array, isLast: boolean) => void;
@@ -175,19 +169,45 @@ export interface SessionConfig {
   timeoutMs?: number;
 }
 
+interface PrismEgressOptions {
+  livekitEgress?: LiveKitEgressConfig;
+  agoraEgress?: AgoraEgressConfig;
+  trtcEgress?: TRTCEgressConfig;
+}
+
+export interface PrismSessionConfig
+  extends SharedSessionConfig, PrismEgressOptions {
+  model?: never;
+  transport?: never;
+}
+
+export interface SpectrumSessionConfig extends SharedSessionConfig {
+  model?: never;
+  transport?: SpectrumTransport;
+  livekitEgress?: never;
+  agoraEgress?: never;
+  trtcEgress?: never;
+}
+
+/** Internal input for normalization, also used by model-aware prewarming. */
+export interface SessionConfig extends SharedSessionConfig, PrismEgressOptions {
+  model?: Model;
+  transport?: SpectrumTransport;
+}
+
 export function normalizeConfig(config: SessionConfig) {
   const model = config.model === undefined ? "prism" : config.model;
   if (model !== "prism" && model !== "spectrum")
     throw new TypeError("Unknown avatar model: " + model);
   if (model === "prism" && config.transport !== undefined)
-    throw new TypeError("transport requires model=spectrum");
+    throw new TypeError("transport requires a SpectrumSession");
   const egress = [
     config.livekitEgress,
     config.agoraEgress,
     config.trtcEgress,
   ].filter(Boolean);
   if (model === "spectrum" && egress.length)
-    throw new TypeError("Egress options require model=prism");
+    throw new TypeError("Egress options require a PrismSession");
   if (egress.length > 1)
     throw new TypeError("Configure only one egress provider");
   const result = {
