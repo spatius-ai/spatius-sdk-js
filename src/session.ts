@@ -6,6 +6,7 @@ import { OggOpusEncoder } from "./audio-encoder.js";
 import {
   normalizeConfig,
   type Model,
+  type PrismOutput,
   type PrismSessionConfig,
   type SpectrumSessionConfig,
   type ResolvedConfig,
@@ -65,7 +66,6 @@ abstract class Session {
     {
       span?: Span;
       started: number;
-      firstFrame: boolean;
       sentAudio: boolean;
       encoder?: OggOpusEncoder;
     }
@@ -84,6 +84,8 @@ abstract class Session {
       throw new TypeError(
         "Choose the session model with its constructor, not config.model",
       );
+    if ("transportFrames" in config)
+      throw new TypeError("transportFrames is not supported; use RTC output");
     this.config = normalizeConfig({ ...config, model });
   }
 
@@ -331,18 +333,13 @@ abstract class Session {
   private handshake(span?: Span) {
     const config = this.config;
     if (config.model === "spectrum") {
-      const transport = config.transport;
-      let destination;
-      if (transport) {
-        const { type, ...fields } = transport;
-        destination = { [type]: fields };
-      }
+      const { type, ...fields } = config.transport!;
       const context = traceContext(span);
       return {
         audioSampleRate: config.sampleRate,
         audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
         extraParams: config.extraParams,
-        transport: destination,
+        transport: { [type]: fields },
         traceContext:
           context.traceparent || context.tracestate ? context : undefined,
       };
@@ -351,14 +348,7 @@ abstract class Session {
       sampleRate: config.sampleRate,
       bitrate: config.bitrate,
       audioFormat: config.audioFormat === "ogg_opus" ? 1 : 0,
-      transportCompression: 0,
-      egressType: config.livekitEgress
-        ? 1
-        : config.agoraEgress
-          ? 2
-          : config.trtcEgress
-            ? 3
-            : 0,
+      egressType: config.livekitEgress ? 1 : config.agoraEgress ? 2 : 3,
       livekitEgress: config.livekitEgress,
       agoraEgress: config.agoraEgress,
       trtcEgress: config.trtcEgress,
@@ -411,14 +401,7 @@ abstract class Session {
             ? this.lastReqId!
             : await this.startReply([this.requireDetail().defaultEmotion]);
         await this.transmitAudio(reqId, audio, end);
-        if (end) {
-          this.turn = "idle";
-          if (
-            this.config.transport &&
-            this.config.transport.type !== "websocket"
-          )
-            this.finishRequest(reqId);
-        }
+        if (end) this.turn = "idle";
         return reqId;
       });
     }
@@ -441,7 +424,6 @@ abstract class Session {
       this.requests.set(reqId, {
         span,
         started: performance.now(),
-        firstFrame: true,
         sentAudio: false,
       });
     }
@@ -513,7 +495,10 @@ abstract class Session {
         } else {
           await transmit(audio, end);
         }
-        if (end) request.span?.addEvent("audio.input.complete");
+        if (end) {
+          request.span?.addEvent("audio.input.complete");
+          this.finishRequest(reqId);
+        }
         return reqId;
       } catch (error) {
         this.finishRequest(reqId, error);
@@ -532,7 +517,7 @@ abstract class Session {
     return pending;
   }
 
-  /** Interrupt the most recent request, including after its final audio chunk. Prism requires egress. */
+  /** Interrupt the most recent request, including after its final audio chunk. */
   async interrupt(): Promise<string> {
     this.requireOpen();
     if (this.config.model === "spectrum") {
@@ -546,8 +531,6 @@ abstract class Session {
         return reqId;
       });
     }
-    if (this.egressType === "websocket")
-      throw new Error("interrupt() requires egress mode");
     const reqId = this.lastReqId;
     if (!reqId) throw new Error("No request to interrupt");
     this.currentReqId = undefined;
@@ -632,30 +615,7 @@ abstract class Session {
       );
       return;
     }
-    const frame =
-      this.config.model === "spectrum"
-        ? message.serverResponseMotion
-        : message.serverResponseAnimation;
-    if (message.type === 5 && frame) {
-      const { reqId = "", end = false } = frame;
-      const request = this.requests.get(reqId);
-      if (request?.firstFrame) {
-        recordDuration(
-          "avatar.request.ttfa",
-          performance.now() - request.started,
-          this.attributes(),
-        );
-        request.firstFrame = false;
-      }
-      if (end) this.finishRequest(reqId);
-      if (this.egressType === "websocket") {
-        try {
-          this.config.transportFrames?.(data, end);
-        } catch {
-          /* Isolate application callbacks. */
-        }
-      }
-    } else if (message.type === 4 && message.serverError) {
+    if (message.type === 4 && message.serverError) {
       const error = serverError(message.serverError, "websocket_runtime");
       if (error.reqId) this.finishRequest(error.reqId, error);
       this.notifyError(error);
@@ -707,9 +667,7 @@ abstract class Session {
         ? "livekit"
         : this.config.agoraEgress
           ? "agora"
-          : this.config.trtcEgress
-            ? "trtc"
-            : "websocket")
+          : "trtc")
     );
   }
 
@@ -755,11 +713,17 @@ function serverError(error: ServerErrorMessage, phase: string): AvatarSDKError {
 
 export class PrismSession extends Session {
   declare readonly config: Readonly<
-    ResolvedConfig & { model: "prism"; transport?: never }
+    ResolvedConfig & PrismOutput & { model: "prism"; transport?: never }
   >;
 
   constructor(config: PrismSessionConfig) {
     super(config, "prism");
+    if (
+      !this.config.livekitEgress &&
+      !this.config.agoraEgress &&
+      !this.config.trtcEgress
+    )
+      throw new TypeError("Prism requires exactly one RTC egress provider");
   }
 }
 
@@ -767,6 +731,7 @@ export class SpectrumSession extends Session {
   declare readonly config: Readonly<
     ResolvedConfig & {
       model: "spectrum";
+      transport: SpectrumSessionConfig["transport"];
       livekitEgress?: never;
       agoraEgress?: never;
       trtcEgress?: never;
@@ -775,6 +740,10 @@ export class SpectrumSession extends Session {
 
   constructor(config: SpectrumSessionConfig) {
     super(config, "spectrum");
+    if (!this.config.transport)
+      throw new TypeError(
+        "Spectrum requires a LiveKit, Agora or TRTC transport",
+      );
   }
 
   getAvatarDetail(): AvatarDetail {

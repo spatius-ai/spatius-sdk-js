@@ -45,7 +45,7 @@ test("private telemetry exports locally and propagates W3C context only on each 
     `http://127.0.0.1:${(collector.address() as AddressInfo).port}`,
   );
   const backend = await server(t);
-  const session = newPrismSession(backend.config);
+  const session = newPrismSession(backend.prismConfig);
   t.after(() => session.close());
   await session.init();
   await session.start();
@@ -66,7 +66,7 @@ test("private telemetry exports locally and propagates W3C context only on each 
     audio[2].traceContext.traceparent,
   );
   const encoded = newPrismSession({
-    ...backend.config,
+    ...backend.prismConfig,
     audioFormat: "ogg_opus",
     oggOpusEncoder: {},
   });
@@ -97,7 +97,12 @@ test("private telemetry exports locally and propagates W3C context only on each 
     exports.some((item) => item.path === "/v1/traces" && item.body.length > 0),
   );
   assert.ok(
-    exports.some((item) => item.path === "/v1/metrics" && item.body.length > 0),
+    exports.some(
+      (item) =>
+        item.path === "/v1/metrics" &&
+        item.body.includes("avatar.request.duration") &&
+        item.body.includes("agora"),
+    ),
   );
   assert.ok(
     exports.every((item) => item.authorization === undefined),

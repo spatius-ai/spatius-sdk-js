@@ -11,7 +11,7 @@ import {
   prewarm,
   type SpectrumTransport,
 } from "../src/index.js";
-import { server, waitFor } from "./server.js";
+import { server, waitFor, wire } from "./server.js";
 
 configureTelemetry("");
 const spectrum = (
@@ -23,6 +23,12 @@ const metadata = {
   availableEmotions: ["calm", "happy"],
   defaultEmotion: "calm",
 };
+const agora = {
+  type: "agora",
+  channelName: "room",
+  token: "pub",
+  uid: 42,
+} satisfies SpectrumTransport;
 
 test("Prism and Spectrum sessions coexist and preserve their wire contracts", async (t) => {
   const legacy = await server(t);
@@ -37,14 +43,11 @@ test("Prism and Spectrum sessions coexist and preserve their wire contracts", as
       } else res.end(JSON.stringify({ sessionToken: "session & token" }));
     },
   });
-  const frames: Uint8Array[] = [];
-  const prism = new PrismSession(legacy.config);
+  const prism = new PrismSession(legacy.prismConfig);
   const session = new SpectrumSession({
     ...next.config,
     ingressEndpointUrl: next.url + "/proxy/v3/driveningress?keep=1",
-    transportFrames: (data, end) => {
-      if (end) frames.push(data);
-    },
+    transport: agora,
   });
   t.after(() => Promise.all([prism.close(), session.close()]));
   await Promise.all([prism.init(), session.init()]);
@@ -142,32 +145,70 @@ test("Prism and Spectrum sessions coexist and preserve their wire contracts", as
     end: true,
     audio: Buffer.from([3, 4]),
   });
-  const motion = spectrum
-    .encode({
-      type: 5,
-      serverResponseMotion: {
-        reqId: reply,
-        end: true,
-        animation: { keyframes: [{ expr: [0.5] }] },
-      },
-    })
-    .finish();
-  next.sockets[0]!.send(motion);
-  await waitFor(() => frames.length === 1);
-  assert.deepEqual(Buffer.from(frames[0]!), Buffer.from(motion));
   assert.equal(next.requests.length, 2);
 });
 
+for (const model of ["prism", "spectrum"] as const)
+  test(`${model} ignores unsolicited WebSocket frames during an active RTC request`, async (t) => {
+    const protocol = model === "prism" ? wire : spectrum;
+    const api = await server(t, {
+      protocol,
+      http(req, res) {
+        res.end(
+          JSON.stringify(
+            req.method === "GET" ? metadata : { sessionToken: "token" },
+          ),
+        );
+      },
+    });
+    const errors: string[] = [];
+    const completed: string[] = [];
+    const options = {
+      audioFormat: "ogg_opus" as const,
+      oggOpusEncoder: {},
+      onEncodedAudio: (id: string) => completed.push(id),
+      onError: (error: Error) => errors.push(error.message),
+    };
+    const session =
+      model === "prism"
+        ? new PrismSession({ ...api.prismConfig, ...options })
+        : new SpectrumSession({
+            ...api.config,
+            ...options,
+            transport: agora,
+            ingressEndpointUrl: api.url + "/v3/driveningress",
+          });
+    t.after(() => session.close());
+    await session.init();
+    await session.start();
+    const reqId = await session.sendAudio(Buffer.alloc(2));
+    const frame =
+      model === "prism" ? "serverResponseAnimation" : "serverResponseMotion";
+    api.sockets[0]!.send(
+      protocol.encode({ type: 5, [frame]: { reqId, end: true } }).finish(),
+    );
+    // This subsequent error confirms the preceding frame was processed before the final send.
+    api.sockets[0]!.send(
+      protocol
+        .encode({ type: 4, serverError: { message: "sentinel" } })
+        .finish(),
+    );
+    await waitFor(() => errors.includes("sentinel"));
+    assert.deepEqual(errors, ["sentinel"]);
+    assert.equal(await session.sendAudio(Buffer.alloc(0), true), reqId);
+    // The encoder still held its initial sample; an empty request would not yield a stream.
+    assert.deepEqual(completed, [reqId]);
+  });
+
 test("Spectrum RTC encodes the selected destination", async (t) => {
   for (const transport of [
-    { type: "websocket" },
     {
       type: "livekit",
       url: "wss://rtc.example",
       token: "pub",
       extraAttributes: { agent: "test" },
     },
-    { type: "agora", channelName: "room", token: "pub", uid: 42 },
+    agora,
     {
       type: "trtc",
       sdkAppId: 123,
@@ -233,19 +274,31 @@ test("model validation, prewarming and retry after a failed detail lookup", asyn
     ingressEndpointUrl: api.url + "/v3/driveningress",
   };
   assert.throws(
+    // @ts-expect-error Prism requires an explicit RTC destination.
+    () => new PrismSession(config),
+    /requires exactly one RTC egress/,
+  );
+  assert.throws(
+    () =>
+      // @ts-expect-error Prism does not accept frame callbacks.
+      newPrismSession({ ...api.prismConfig, transportFrames() {} }),
+    /transportFrames/,
+  );
+  assert.throws(
     // @ts-expect-error The session constructor selects its model.
-    () => new PrismSession({ ...config, model: "spectrum" }),
+    () => new PrismSession({ ...api.prismConfig, model: "spectrum" }),
     /config.model/,
   );
   assert.throws(
     // @ts-expect-error Prism does not accept Spectrum transport options.
-    () => newPrismSession({ ...config, transport: { type: "websocket" } }),
+    () => newPrismSession({ ...api.prismConfig, transport: agora }),
     /SpectrumSession/,
   );
   assert.throws(
     () =>
       newSpectrumSession({
         ...config,
+        transport: agora,
         // @ts-expect-error Spectrum does not accept Prism egress options.
         agoraEgress: { channelName: "room" },
       }),
@@ -259,7 +312,23 @@ test("model validation, prewarming and retry after a failed detail lookup", asyn
       }),
     /nonzero/,
   );
-  const s = newSpectrumSession(config);
+  assert.throws(
+    // @ts-expect-error Spectrum requires an explicit RTC destination.
+    () => new SpectrumSession(config),
+    /requires.*transport/,
+  );
+  assert.throws(
+    // @ts-expect-error WebSocket is not an RTC destination.
+    () => newSpectrumSession({ ...config, transport: { type: "websocket" } }),
+    /transport type/,
+  );
+  assert.throws(
+    () =>
+      // @ts-expect-error Spectrum does not accept frame callbacks.
+      newSpectrumSession({ ...config, transport: agora, transportFrames() {} }),
+    /transportFrames/,
+  );
+  const s = newSpectrumSession({ ...config, transport: agora });
   assert.throws(
     () =>
       newSpectrumSession({
@@ -318,6 +387,7 @@ test("a rejected Spectrum handshake surfaces the server error on the V3 endpoint
   });
   const s = newSpectrumSession({
     ...api.config,
+    transport: agora,
     ingressEndpointUrl: api.url + "/v3/driveningress",
   });
   t.after(() => s.close());
