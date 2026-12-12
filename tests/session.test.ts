@@ -185,6 +185,14 @@ for (const [name, reply, expected] of [
     }),
     "creditsExhausted",
   ],
+  [
+    "avatar version mismatch",
+    encode({
+      type: 4,
+      serverError: { code: 4012, message: "Select a Prism avatar." },
+    }),
+    "avatarVersionMismatch",
+  ],
 ] as const)
   test(`handshake rejects ${name} and cleans up`, async (t) => {
     const backend = await server(t, { handshake: (ws) => ws.send(reply) });

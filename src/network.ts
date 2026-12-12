@@ -236,6 +236,21 @@ export async function fetchAvatarDetail(
     const { availableEmotions, defaultEmotion, errors } = JSON.parse(
       response.body,
     );
+    const first = Array.isArray(errors) ? errors[0] : undefined;
+    if (first?.code === "AVATAR_VERSION_MISMATCH") {
+      const detail =
+        typeof first.detail === "string" ? first.detail : undefined;
+      throw new AvatarSDKError(
+        AvatarSDKErrorCode.avatarVersionMismatch,
+        detail || "Avatar version mismatch",
+        {
+          phase,
+          httpStatus: response.status,
+          serverCode: first.code,
+          serverDetail: detail,
+        },
+      );
+    }
     if (
       errors?.length ||
       !Array.isArray(availableEmotions) ||
@@ -251,6 +266,7 @@ export async function fetchAvatarDetail(
       defaultEmotion,
     });
   } catch (cause) {
+    if (cause instanceof AvatarSDKError) throw cause;
     throw new AvatarSDKError(
       AvatarSDKErrorCode.protocolError,
       "Invalid avatar expression metadata",
