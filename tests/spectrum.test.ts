@@ -360,43 +360,86 @@ test("model validation, prewarming and retry after a failed detail lookup", asyn
   }
 });
 
-test("a rejected Spectrum handshake surfaces the server error on the V3 endpoint", async (t) => {
-  const api = await server(t, {
-    protocol: spectrum,
-    http(req, res) {
-      res.end(
-        JSON.stringify(
-          req.method === "GET" ? metadata : { sessionToken: "token" },
-        ),
-      );
-    },
-    handshake(ws) {
-      ws.send(
-        spectrum
-          .encode({
-            type: 4,
-            serverError: {
-              code: 3,
-              message: "invalid Agora transport",
-              connectionId: "bad-session",
-            },
-          })
-          .finish(),
-      );
-    },
+for (const code of ["AVATAR_VERSION_MISMATCH", "FAILED_PRECONDITION"]) {
+  test(`Spectrum init handles metadata business code ${code}`, async (t) => {
+    const detail =
+      "This avatar is incompatible. Please select a Spectrum avatar.";
+    const api = await server(t, {
+      http(req, res) {
+        res.end(
+          JSON.stringify(
+            req.method === "GET"
+              ? { errors: [{ code, status: 400, detail }] }
+              : { sessionToken: "token" },
+          ),
+        );
+      },
+    });
+    const s = newSpectrumSession({
+      ...api.config,
+      ingressEndpointUrl: api.url + "/v3/driveningress",
+      transport: agora,
+    });
+    t.after(() => s.close());
+    await assert.rejects(
+      s.init(),
+      code === "AVATAR_VERSION_MISMATCH"
+        ? {
+            code: "avatarVersionMismatch",
+            phase: "avatar_detail",
+            serverCode: code,
+            httpStatus: 200,
+            serverDetail: detail,
+            message: detail,
+          }
+        : { code: "protocolError" },
+    );
   });
-  const s = newSpectrumSession({
-    ...api.config,
-    transport: agora,
-    ingressEndpointUrl: api.url + "/v3/driveningress",
+}
+
+for (const [code, message, expected] of [
+  [3, "invalid Agora transport", "invalidEgressConfig"],
+  [4012, "Please select a Spectrum avatar.", "avatarVersionMismatch"],
+] as const)
+  test(`a rejected Spectrum handshake surfaces server code ${code} on the V3 endpoint`, async (t) => {
+    const api = await server(t, {
+      protocol: spectrum,
+      http(req, res) {
+        res.end(
+          JSON.stringify(
+            req.method === "GET" ? metadata : { sessionToken: "token" },
+          ),
+        );
+      },
+      handshake(ws) {
+        ws.send(
+          spectrum
+            .encode({
+              type: 4,
+              serverError: {
+                code,
+                message,
+                connectionId: "bad-session",
+              },
+            })
+            .finish(),
+        );
+      },
+    });
+    const s = newSpectrumSession({
+      ...api.config,
+      transport: agora,
+      ingressEndpointUrl: api.url + "/v3/driveningress",
+    });
+    t.after(() => s.close());
+    await s.init();
+    await assert.rejects(s.start(), {
+      code: expected,
+      serverCode: String(code),
+      serverDetail: message,
+      phase: "websocket_handshake",
+      connectionId: "bad-session",
+    });
+    assert.equal(api.upgrades.length, 1);
+    assert.match(api.upgrades[0]!.url!, /^\/v3\/driveningress\/websocket\?/);
   });
-  t.after(() => s.close());
-  await s.init();
-  await assert.rejects(s.start(), {
-    code: "invalidEgressConfig",
-    phase: "websocket_handshake",
-    connectionId: "bad-session",
-  });
-  assert.equal(api.upgrades.length, 1);
-  assert.match(api.upgrades[0]!.url!, /^\/v3\/driveningress\/websocket\?/);
-});

@@ -4,6 +4,7 @@ export enum AvatarSDKErrorCode {
   appIDUnrecognized = "appIDUnrecognized",
   appIDMismatch = "appIDMismatch",
   avatarNotFound = "avatarNotFound",
+  avatarVersionMismatch = "avatarVersionMismatch",
   billingRequired = "billingRequired",
   creditsExhausted = "creditsExhausted",
   sessionDurationExceeded = "sessionDurationExceeded",
@@ -77,6 +78,7 @@ export function classifyError(context: ErrorContext): AvatarSDKErrorCode {
     .toLowerCase();
   const has = (...values: string[]) =>
     values.some((value) => text.includes(value));
+  if (code === "4012") return C.avatarVersionMismatch;
   if (code === "3" || code === "INVALID_ARGUMENT")
     return has("livekit", "agora", "trtc", "egress")
       ? C.invalidEgressConfig
